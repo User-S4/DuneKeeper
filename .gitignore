@@ -1,0 +1,29 @@
+# dependencies and builds
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+coverage/
+
+# local environment and secrets
+.env
+.env.*
+!.env.example
+
+# local databases
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# private region packs (real deployment regions must never be committed)
+regions.private/
+
+# local leak deny-list (lists the words that must not appear in the repo)
+.leakwords.local
+
+# editor / OS
+.DS_Store
+.vscode/
+.idea/

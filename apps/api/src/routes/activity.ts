@@ -1,0 +1,293 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import {
+  CheckinInputSchema,
+  ClaimInputSchema,
+  RefillInputSchema,
+  haversineMeters,
+  pointInArea,
+  type MySummary,
+  type RefillRejectReason,
+  type RewardClaim,
+  type SubmissionSummary,
+} from '@app/shared';
+import { schema, type Db } from '../db';
+import { requireDevice, type AppDeps, type AppEnv } from '../context';
+
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** Location accuracy is credited up to this many metres when checking a geofence. */
+const MAX_ACCURACY_CREDIT_M = 50;
+const CHECKIN_VALID_DAYS = 7;
+
+export function claimCode(): string {
+  let out = '';
+  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return out;
+}
+
+export function ledger(db: Db, regionId: string, deviceId: string) {
+  const bottlesSaved =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.refills)
+      .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true)))
+      .get()?.n ?? 0;
+  const cleanCampsites =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.submissions)
+      .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId), eq(schema.submissions.status, 'verified')))
+      .get()?.n ?? 0;
+  const spent = db
+    .select({ b: sql<number>`coalesce(sum(cost_bottles), 0)`, c: sql<number>`coalesce(sum(cost_campsites), 0)` })
+    .from(schema.claims)
+    .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.deviceId, deviceId)))
+    .get() ?? { b: 0, c: 0 };
+  return {
+    bottlesSaved,
+    cleanCampsites,
+    balance: { bottlesSaved: bottlesSaved - spent.b, cleanCampsites: cleanCampsites - spent.c },
+  };
+}
+
+export function latestCheckin(db: Db, regionId: string, deviceId: string) {
+  const since = new Date(Date.now() - CHECKIN_VALID_DAYS * 86_400_000).toISOString();
+  return db
+    .select()
+    .from(schema.checkins)
+    .where(and(eq(schema.checkins.regionId, regionId), eq(schema.checkins.deviceId, deviceId), gte(schema.checkins.checkedInAt, since)))
+    .orderBy(desc(schema.checkins.checkedInAt))
+    .get();
+}
+
+export function activityRoutes({ config, db, regions }: AppDeps) {
+  const app = new Hono<AppEnv>();
+  const { profile } = config;
+
+  const device = requireDevice(regions);
+
+  /* ---------------------------- refills ---------------------------- */
+
+  app.post('/:regionId/refills', device, async (c) => {
+    const regionId = c.req.param('regionId');
+    const deviceId = c.get('deviceId');
+    const region = regions.view(regionId)!;
+    const input = RefillInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
+    const r = input.data;
+
+    const existing = db.select().from(schema.refills).where(eq(schema.refills.clientId, r.clientId)).get();
+    if (existing) {
+      if (existing.deviceId !== deviceId) return c.json({ error: 'client_id_conflict' }, 409);
+      return c.json({ accepted: existing.accepted, reason: existing.reason, poiId: existing.poiId, duplicate: true });
+    }
+
+    const station = regions.findStationByToken(regionId, r.qrToken, db);
+    const scannedMs = new Date(r.scannedAt).getTime();
+    let reason: RefillRejectReason | null = null;
+
+    if (!station) reason = 'unknown_station';
+    else if (scannedMs > Date.now() + 5 * 60_000) reason = 'in_future';
+    else if (Date.now() - scannedMs > profile.verification.maxSyncDelayHours * 3_600_000) reason = 'too_old';
+    else if (profile.location !== 'simulated') {
+      if (!r.location) reason = 'location_required';
+      else {
+        const allowance = region.rules.refillGeofenceMeters + Math.min(r.accuracy ?? 0, MAX_ACCURACY_CREDIT_M);
+        if (haversineMeters(r.location, station.location) > allowance) reason = 'outside_station_geofence';
+      }
+    }
+
+    if (!reason && station) {
+      // Symmetric window: scans synced late from the offline queue can arrive out of order.
+      const cooldownMs = region.rules.refillCooldownMinutes * 60_000;
+      const cooldownStart = new Date(scannedMs - cooldownMs).toISOString();
+      const cooldownEnd = new Date(scannedMs + cooldownMs).toISOString();
+      const recentHere = db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.refills)
+        .where(
+          and(
+            eq(schema.refills.regionId, regionId),
+            eq(schema.refills.deviceId, deviceId),
+            eq(schema.refills.poiId, station.id),
+            eq(schema.refills.accepted, true),
+            gte(schema.refills.scannedAt, cooldownStart),
+            lte(schema.refills.scannedAt, cooldownEnd),
+          ),
+        )
+        .get()?.n ?? 0;
+      if (recentHere > 0) reason = 'cooldown';
+    }
+    if (!reason) {
+      const dayStart = new Date(scannedMs - 86_400_000).toISOString();
+      const today = db
+        .select({ n: sql<number>`count(*)` })
+        .from(schema.refills)
+        .where(
+          and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true), gte(schema.refills.scannedAt, dayStart)),
+        )
+        .get()?.n ?? 0;
+      if (today >= region.rules.dailyRefillCap) reason = 'daily_cap';
+    }
+
+    db.insert(schema.refills)
+      .values({
+        clientId: r.clientId,
+        regionId,
+        poiId: station?.id ?? null,
+        deviceId,
+        lng: r.location?.[0],
+        lat: r.location?.[1],
+        scannedAt: r.scannedAt,
+        receivedAt: new Date().toISOString(),
+        accepted: reason === null,
+        reason,
+      })
+      .run();
+    return c.json({ accepted: reason === null, reason, poiId: station?.id ?? null }, 201);
+  });
+
+  /* ---------------------------- check-ins -------------------------- */
+
+  app.post('/:regionId/checkins', device, async (c) => {
+    const regionId = c.req.param('regionId');
+    const deviceId = c.get('deviceId');
+    const region = regions.view(regionId)!;
+    const input = CheckinInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
+    const ci = input.data;
+    if (!pointInArea(ci.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
+    if (new Date(ci.checkedInAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'in_future' }, 422);
+
+    const res = db
+      .insert(schema.checkins)
+      .values({
+        clientId: ci.clientId,
+        regionId,
+        deviceId,
+        lng: ci.location[0],
+        lat: ci.location[1],
+        accuracy: ci.accuracy,
+        checkedInAt: ci.checkedInAt,
+        receivedAt: new Date().toISOString(),
+      })
+      .onConflictDoNothing()
+      .run();
+    return c.json({ clientId: ci.clientId, duplicate: res.changes === 0 }, res.changes ? 201 : 200);
+  });
+
+  /* ----------------------------- summary --------------------------- */
+
+  app.get('/:regionId/me', device, (c) => {
+    const regionId = c.req.param('regionId');
+    const deviceId = c.get('deviceId');
+    const region = regions.view(regionId)!;
+    const totals = ledger(db, regionId, deviceId);
+    const titles = new Map(region.rewards.map((r) => [r.id, r]));
+
+    const claims: RewardClaim[] = db
+      .select()
+      .from(schema.claims)
+      .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.deviceId, deviceId)))
+      .orderBy(desc(schema.claims.claimedAt))
+      .all()
+      .map((cl) => ({
+        id: cl.id,
+        rewardId: cl.rewardId,
+        title: titles.get(cl.rewardId)?.title ?? { en: cl.rewardId },
+        kind: titles.get(cl.rewardId)?.kind ?? 'voucher',
+        code: cl.code,
+        claimedAt: cl.claimedAt,
+        redeemedAt: cl.redeemedAt,
+        test: cl.test,
+      }));
+
+    const submissions: SubmissionSummary[] = db
+      .select()
+      .from(schema.submissions)
+      .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId)))
+      .orderBy(desc(schema.submissions.receivedAt))
+      .limit(20)
+      .all()
+      .map((s) => {
+        const result = s.result ? (JSON.parse(s.result) as { litter?: SubmissionSummary['litter'] }) : null;
+        return {
+          id: s.id,
+          clientId: s.clientId,
+          status: s.status as SubmissionSummary['status'],
+          rating: s.rating as SubmissionSummary['rating'],
+          reasons: JSON.parse(s.reasons) as string[],
+          litter: result?.litter ?? [],
+          receivedAt: s.receivedAt,
+          decidedAt: s.decidedAt,
+        };
+      });
+
+    const refillRows = db
+      .select({ clientId: schema.refills.clientId, poiId: schema.refills.poiId, scannedAt: schema.refills.scannedAt })
+      .from(schema.refills)
+      .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true)))
+      .orderBy(desc(schema.refills.scannedAt))
+      .limit(20)
+      .all();
+
+    const ci = latestCheckin(db, regionId, deviceId);
+    const summary: MySummary = {
+      regionId,
+      ...totals,
+      badges: region.rewards
+        .filter((r) => r.kind === 'badge' && totals.bottlesSaved >= r.cost.bottlesSaved && totals.cleanCampsites >= r.cost.cleanCampsites)
+        .map((r) => ({ rewardId: r.id, title: r.title })),
+      claims,
+      checkin: ci ? { clientId: ci.clientId, location: [ci.lng, ci.lat], checkedInAt: ci.checkedInAt } : null,
+      submissions,
+      refills: refillRows.map((r) => ({ clientId: r.clientId, poiId: r.poiId ?? '', scannedAt: r.scannedAt })),
+      rewardsAreReal: profile.rewardsAreReal,
+    };
+    return c.json(summary);
+  });
+
+  /* ------------------------------ claims --------------------------- */
+
+  app.post('/:regionId/claims', device, async (c) => {
+    const regionId = c.req.param('regionId');
+    const deviceId = c.get('deviceId');
+    const region = regions.view(regionId)!;
+    const input = ClaimInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
+
+    const reward = region.rewards.find((r) => r.id === input.data.rewardId);
+    if (!reward) return c.json({ error: 'reward_not_found' }, 404);
+    if (reward.kind === 'badge') return c.json({ error: 'badges_are_automatic' }, 422);
+
+    const outcome = db.transaction((tx) => {
+      const existing = tx.select().from(schema.claims).where(eq(schema.claims.clientId, input.data.clientId)).get();
+      if (existing) return existing.deviceId === deviceId ? { claim: existing, duplicate: true } : { error: 'client_id_conflict' as const };
+      const { balance } = ledger(tx as unknown as Db, regionId, deviceId);
+      if (balance.bottlesSaved < reward.cost.bottlesSaved || balance.cleanCampsites < reward.cost.cleanCampsites) {
+        return { error: 'insufficient_balance' as const };
+      }
+      const claim = {
+        id: randomUUID(),
+        clientId: input.data.clientId,
+        regionId,
+        deviceId,
+        rewardId: reward.id,
+        code: claimCode(),
+        costBottles: reward.cost.bottlesSaved,
+        costCampsites: reward.cost.cleanCampsites,
+        claimedAt: new Date().toISOString(),
+        redeemedAt: null,
+        test: !profile.rewardsAreReal,
+      };
+      tx.insert(schema.claims).values(claim).run();
+      return { claim, duplicate: false };
+    });
+
+    if ('error' in outcome) return c.json({ error: outcome.error }, outcome.error === 'client_id_conflict' ? 409 : 422);
+    return c.json({ code: outcome.claim.code, id: outcome.claim.id, duplicate: outcome.duplicate }, outcome.duplicate ? 200 : 201);
+  });
+
+  return app;
+}

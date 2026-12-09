@@ -1,0 +1,187 @@
+import { openDB, type IDBPDatabase } from 'idb';
+import { ApiError, apiPost } from '../api/client';
+
+export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
+
+export interface OutboxItem {
+  /** The client id inside the body, so replays are de-duplicated server side. */
+  id: string;
+  kind: OutboxKind;
+  regionId: string;
+  path: string;
+  body: unknown;
+  createdAt: string;
+  attempts: number;
+  state: 'pending' | 'failed';
+  lastError?: string;
+}
+
+export interface SyncResult {
+  item: OutboxItem;
+  ok: boolean;
+  response?: unknown;
+  error?: string;
+}
+
+type Listener = () => void;
+type ResultListener = (r: SyncResult) => void;
+
+const DB_NAME = 'outbox';
+const STORE = 'items';
+/** Errors that will never succeed on retry: the item is parked as failed for the user to see. */
+const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422]);
+const RETRY_BASE_MS = 5_000;
+const RETRY_MAX_MS = 5 * 60_000;
+const PERIODIC_MS = 30_000;
+
+let dbPromise: Promise<IDBPDatabase> | null = null;
+/** Used when IndexedDB is unavailable (some private modes): the queue then lasts for this session only. */
+let memoryFallback: Map<string, OutboxItem> | null = null;
+
+async function handle(): Promise<IDBPDatabase | null> {
+  if (memoryFallback) return null;
+  try {
+    dbPromise ??= openDB(DB_NAME, 1, {
+      upgrade(d) {
+        d.createObjectStore(STORE, { keyPath: 'id' });
+      },
+    });
+    return await dbPromise;
+  } catch {
+    memoryFallback = new Map();
+    return null;
+  }
+}
+
+async function all(): Promise<OutboxItem[]> {
+  const h = await handle();
+  const items: OutboxItem[] = h ? await h.getAll(STORE) : [...memoryFallback!.values()];
+  return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+async function put(item: OutboxItem): Promise<void> {
+  const h = await handle();
+  if (h) await h.put(STORE, item);
+  else memoryFallback!.set(item.id, item);
+}
+
+async function remove(id: string): Promise<void> {
+  const h = await handle();
+  if (h) await h.delete(STORE, id);
+  else memoryFallback!.delete(id);
+}
+
+/**
+ * Durable queue of writes. Everything the camper does offline (reports, refills, check-ins,
+ * campsite scans) goes here first and is sent in order when the network allows.
+ * iOS Safari has no Background Sync API, so syncing runs on app start, on `online`,
+ * when the app becomes visible again, and periodically while open.
+ */
+class Outbox {
+  private items: OutboxItem[] = [];
+  private listeners = new Set<Listener>();
+  private resultListeners = new Set<ResultListener>();
+  private running = false;
+  private retryTimer: number | null = null;
+  private failures = 0;
+  lastSyncAt: string | null = null;
+  started = false;
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    void this.reload().then(() => this.sync());
+    window.addEventListener('online', () => void this.sync());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void this.sync();
+    });
+    window.setInterval(() => void this.sync(), PERIODIC_MS);
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  onResult(fn: ResultListener): () => void {
+    this.resultListeners.add(fn);
+    return () => this.resultListeners.delete(fn);
+  }
+
+  snapshot(): OutboxItem[] {
+    return this.items;
+  }
+
+  private emit() {
+    this.items = [...this.items];
+    for (const l of this.listeners) l();
+  }
+
+  private async reload() {
+    this.items = await all();
+    this.emit();
+  }
+
+  async enqueue<B extends { clientId: string }>(kind: OutboxKind, regionId: string, path: string, body: B): Promise<OutboxItem> {
+    const item: OutboxItem = { id: body.clientId, kind, regionId, path, body, createdAt: new Date().toISOString(), attempts: 0, state: 'pending' };
+    await put(item);
+    await this.reload();
+    void this.sync();
+    return item;
+  }
+
+  async discard(id: string): Promise<void> {
+    await remove(id);
+    await this.reload();
+  }
+
+  async retry(id: string): Promise<void> {
+    const item = this.items.find((i) => i.id === id);
+    if (!item) return;
+    await put({ ...item, state: 'pending', lastError: undefined });
+    await this.reload();
+    void this.sync();
+  }
+
+  async sync(): Promise<void> {
+    if (this.running || !navigator.onLine) return;
+    this.running = true;
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    try {
+      for (const item of await all()) {
+        if (item.state !== 'pending') continue;
+        try {
+          const response = await apiPost(item.path, item.body);
+          await remove(item.id);
+          this.failures = 0;
+          this.notifyResult({ item, ok: true, response });
+        } catch (err) {
+          if (err instanceof ApiError && PERMANENT_STATUSES.has(err.status)) {
+            await put({ ...item, state: 'failed', attempts: item.attempts + 1, lastError: err.code });
+            this.notifyResult({ item, ok: false, error: err.code });
+            continue;
+          }
+          // Network or server trouble: keep the order, stop here and retry later.
+          await put({ ...item, attempts: item.attempts + 1, lastError: err instanceof Error ? err.message : 'network' });
+          this.failures++;
+          const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));
+          this.retryTimer = window.setTimeout(() => void this.sync(), delay);
+          break;
+        }
+      }
+      this.lastSyncAt = new Date().toISOString();
+    } finally {
+      this.running = false;
+      await this.reload();
+    }
+  }
+
+  private notifyResult(r: SyncResult) {
+    for (const l of this.resultListeners) l(r);
+  }
+}
+
+export const outbox = new Outbox();

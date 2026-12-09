@@ -1,0 +1,267 @@
+import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+/** Points added on the spot by testers (field profile) or staff. Pack points stay in region.json. */
+export const communityPois = sqliteTable(
+  'community_pois',
+  {
+    id: text('id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    type: text('type').notNull(),
+    name: text('name').notNull(),
+    lng: real('lng').notNull(),
+    lat: real('lat').notNull(),
+    deviceId: text('device_id').notNull(),
+    createdAt: text('created_at').notNull(),
+    hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('community_pois_region').on(t.regionId)],
+);
+
+export const poiReports = sqliteTable(
+  'poi_reports',
+  {
+    /** Client-generated id, so a report replayed from the offline queue is stored once. */
+    clientId: text('client_id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    poiId: text('poi_id').notNull(),
+    water: text('water'),
+    temperature: text('temperature'),
+    queue: text('queue'),
+    binFill: text('bin_fill'),
+    lng: real('lng'),
+    lat: real('lat'),
+    deviceId: text('device_id').notNull(),
+    reportedAt: text('reported_at').notNull(),
+    receivedAt: text('received_at').notNull(),
+  },
+  (t) => [index('poi_reports_poi').on(t.regionId, t.poiId, t.reportedAt)],
+);
+
+export const refills = sqliteTable(
+  'refills',
+  {
+    clientId: text('client_id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    poiId: text('poi_id'),
+    deviceId: text('device_id').notNull(),
+    lng: real('lng'),
+    lat: real('lat'),
+    scannedAt: text('scanned_at').notNull(),
+    receivedAt: text('received_at').notNull(),
+    accepted: integer('accepted', { mode: 'boolean' }).notNull(),
+    reason: text('reason'),
+  },
+  (t) => [index('refills_device').on(t.regionId, t.deviceId, t.scannedAt)],
+);
+
+export const checkins = sqliteTable(
+  'checkins',
+  {
+    clientId: text('client_id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    lng: real('lng').notNull(),
+    lat: real('lat').notNull(),
+    accuracy: real('accuracy'),
+    checkedInAt: text('checked_in_at').notNull(),
+    receivedAt: text('received_at').notNull(),
+  },
+  (t) => [index('checkins_device').on(t.regionId, t.deviceId, t.checkedInAt)],
+);
+
+export const submissions = sqliteTable(
+  'submissions',
+  {
+    id: text('id').primaryKey(),
+    clientId: text('client_id').notNull(),
+    regionId: text('region_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    checkinClientId: text('checkin_client_id').notNull(),
+    cameraSource: text('camera_source').notNull(),
+    status: text('status').notNull(),
+    rating: text('rating'),
+    /** JSON string[] */
+    reasons: text('reasons').notNull().default('[]'),
+    /** JSON VerificationResult (no image data) */
+    result: text('result'),
+    litterTotal: integer('litter_total'),
+    /** Check-in location, used for the hotspot map. */
+    lng: real('lng'),
+    lat: real('lat'),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at').notNull(),
+    receivedAt: text('received_at').notNull(),
+    decidedAt: text('decided_at'),
+    decidedBy: text('decided_by'),
+    reviewerNote: text('reviewer_note'),
+  },
+  (t) => [uniqueIndex('submissions_client').on(t.clientId), index('submissions_region_status').on(t.regionId, t.status), index('submissions_device').on(t.regionId, t.deviceId)],
+);
+
+/** Image bytes are held only until verification (or staff review) finishes, then deleted. */
+export const submissionFrames = sqliteTable(
+  'submission_frames',
+  {
+    submissionId: text('submission_id').notNull(),
+    idx: integer('idx').notNull(),
+    mimeType: text('mime_type').notNull(),
+    data: blob('data', { mode: 'buffer' }).notNull(),
+    capturedAt: text('captured_at').notNull(),
+    heading: real('heading'),
+    lng: real('lng'),
+    lat: real('lat'),
+    accuracy: real('accuracy'),
+    simScenario: text('sim_scenario'),
+  },
+  (t) => [primaryKey({ columns: [t.submissionId, t.idx] })],
+);
+
+/** Hashes of every frame ever submitted (no image data), to catch re-used photos. */
+export const frameHashes = sqliteTable(
+  'frame_hashes',
+  {
+    sha256: text('sha256').notNull(),
+    submissionId: text('submission_id').notNull(),
+    deviceId: text('device_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sha256, t.submissionId] }), index('frame_hashes_sha').on(t.sha256)],
+);
+
+export const claims = sqliteTable(
+  'claims',
+  {
+    id: text('id').primaryKey(),
+    clientId: text('client_id').notNull(),
+    regionId: text('region_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    rewardId: text('reward_id').notNull(),
+    code: text('code').notNull(),
+    costBottles: integer('cost_bottles').notNull(),
+    costCampsites: integer('cost_campsites').notNull(),
+    claimedAt: text('claimed_at').notNull(),
+    redeemedAt: text('redeemed_at'),
+    test: integer('test', { mode: 'boolean' }).notNull(),
+  },
+  (t) => [uniqueIndex('claims_client').on(t.clientId), uniqueIndex('claims_code').on(t.code), index('claims_device').on(t.regionId, t.deviceId)],
+);
+
+export const DDL = `
+CREATE TABLE IF NOT EXISTS community_pois (
+  id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  lng REAL NOT NULL,
+  lat REAL NOT NULL,
+  device_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS community_pois_region ON community_pois(region_id);
+
+CREATE TABLE IF NOT EXISTS poi_reports (
+  client_id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  poi_id TEXT NOT NULL,
+  water TEXT,
+  temperature TEXT,
+  queue TEXT,
+  bin_fill TEXT,
+  lng REAL,
+  lat REAL,
+  device_id TEXT NOT NULL,
+  reported_at TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS poi_reports_poi ON poi_reports(region_id, poi_id, reported_at);
+
+CREATE TABLE IF NOT EXISTS refills (
+  client_id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  poi_id TEXT,
+  device_id TEXT NOT NULL,
+  lng REAL,
+  lat REAL,
+  scanned_at TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  accepted INTEGER NOT NULL,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS refills_device ON refills(region_id, device_id, scanned_at);
+
+CREATE TABLE IF NOT EXISTS checkins (
+  client_id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  lng REAL NOT NULL,
+  lat REAL NOT NULL,
+  accuracy REAL,
+  checked_in_at TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS checkins_device ON checkins(region_id, device_id, checked_in_at);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  region_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  checkin_client_id TEXT NOT NULL,
+  camera_source TEXT NOT NULL,
+  status TEXT NOT NULL,
+  rating TEXT,
+  reasons TEXT NOT NULL DEFAULT '[]',
+  result TEXT,
+  litter_total INTEGER,
+  lng REAL,
+  lat REAL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT,
+  reviewer_note TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS submissions_client ON submissions(client_id);
+CREATE INDEX IF NOT EXISTS submissions_region_status ON submissions(region_id, status);
+CREATE INDEX IF NOT EXISTS submissions_device ON submissions(region_id, device_id);
+
+CREATE TABLE IF NOT EXISTS submission_frames (
+  submission_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  mime_type TEXT NOT NULL,
+  data BLOB NOT NULL,
+  captured_at TEXT NOT NULL,
+  heading REAL,
+  lng REAL,
+  lat REAL,
+  accuracy REAL,
+  sim_scenario TEXT,
+  PRIMARY KEY (submission_id, idx)
+);
+
+CREATE TABLE IF NOT EXISTS frame_hashes (
+  sha256 TEXT NOT NULL,
+  submission_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  PRIMARY KEY (sha256, submission_id)
+);
+CREATE INDEX IF NOT EXISTS frame_hashes_sha ON frame_hashes(sha256);
+
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  region_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  reward_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  cost_bottles INTEGER NOT NULL,
+  cost_campsites INTEGER NOT NULL,
+  claimed_at TEXT NOT NULL,
+  redeemed_at TEXT,
+  test INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS claims_client ON claims(client_id);
+CREATE UNIQUE INDEX IF NOT EXISTS claims_code ON claims(code);
+CREATE INDEX IF NOT EXISTS claims_device ON claims(region_id, device_id);
+`;

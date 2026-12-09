@@ -1,0 +1,116 @@
+import { Hono } from 'hono';
+import {
+  CommunityPoiInputSchema,
+  PoiStatusReportSchema,
+  haversineMeters,
+  pointInArea,
+  type LngLat,
+} from '@app/shared';
+import { schema } from '../db';
+import { listPois as listPoisFor } from '../regions/pois';
+import { isDeviceId, type AppDeps, type AppEnv } from '../context';
+
+/** Outside the sim profile, a status report must come from near the point it describes. */
+const REPORT_MAX_DISTANCE_M = 1_000;
+
+function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat | null {
+  if (lat === undefined || lng === undefined) return null;
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) return null;
+  return [ln, la];
+}
+
+export function regionRoutes({ config, db, regions }: AppDeps) {
+  const app = new Hono<AppEnv>();
+  const { profile } = config;
+
+  const listPois = (regionId: string) => listPoisFor(db, regions, regionId);
+
+  app.get('/resolve', (c) => {
+    const pt = parseLngLat(c.req.query('lat'), c.req.query('lng'));
+    return c.json(regions.resolve(pt));
+  });
+
+  app.get('/:regionId', (c) => {
+    const region = regions.view(c.req.param('regionId'));
+    return region ? c.json(region) : c.json({ error: 'region_not_found' }, 404);
+  });
+
+  app.get('/:regionId/pois', (c) => {
+    const regionId = c.req.param('regionId');
+    if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
+    return c.json({ pois: listPois(regionId) });
+  });
+
+  app.post('/:regionId/pois', async (c) => {
+    if (!profile.allowCommunityPoiCreation) return c.json({ error: 'not_allowed_in_profile' }, 403);
+    const regionId = c.req.param('regionId');
+    const region = regions.view(regionId);
+    if (!region) return c.json({ error: 'region_not_found' }, 404);
+    const deviceId = c.req.header('x-device-id');
+    if (!isDeviceId(deviceId)) return c.json({ error: 'missing_device_id' }, 400);
+
+    const input = CommunityPoiInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
+    if (!pointInArea(input.data.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
+
+    const id = `c-${input.data.clientId}`;
+    db.insert(schema.communityPois)
+      .values({
+        id,
+        regionId,
+        type: input.data.type,
+        name: input.data.name,
+        lng: input.data.location[0],
+        lat: input.data.location[1],
+        deviceId,
+        createdAt: input.data.createdAt,
+      })
+      .onConflictDoNothing()
+      .run();
+    return c.json({ id }, 201);
+  });
+
+  app.post('/:regionId/reports', async (c) => {
+    const regionId = c.req.param('regionId');
+    if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
+    const deviceId = c.req.header('x-device-id');
+    if (!isDeviceId(deviceId)) return c.json({ error: 'missing_device_id' }, 400);
+
+    const input = PoiStatusReportSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
+    const r = input.data;
+
+    const poi = listPois(regionId).find((p) => p.id === r.poiId);
+    if (!poi) return c.json({ error: 'poi_not_found' }, 404);
+    if (new Date(r.reportedAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'reported_in_future' }, 422);
+    if (profile.id !== 'sim') {
+      if (!r.location) return c.json({ error: 'location_required' }, 422);
+      if (haversineMeters(r.location, poi.location) > REPORT_MAX_DISTANCE_M) return c.json({ error: 'too_far_from_point' }, 422);
+    }
+
+    const result = db
+      .insert(schema.poiReports)
+      .values({
+        clientId: r.clientId,
+        regionId,
+        poiId: r.poiId,
+        water: r.water,
+        temperature: r.temperature,
+        queue: r.queue,
+        binFill: r.binFill,
+        lng: r.location?.[0],
+        lat: r.location?.[1],
+        deviceId,
+        reportedAt: r.reportedAt,
+        receivedAt: new Date().toISOString(),
+      })
+      .onConflictDoNothing()
+      .run();
+    return c.json({ stored: result.changes > 0, duplicate: result.changes === 0 }, result.changes > 0 ? 201 : 200);
+  });
+
+  return app;
+}
+

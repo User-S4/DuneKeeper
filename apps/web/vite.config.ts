@@ -1,0 +1,63 @@
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+import brand from '../../packages/shared/src/brand.json' with { type: 'json' };
+
+const API_TARGET = process.env.API_URL ?? 'http://localhost:8787';
+
+export default defineConfig({
+  plugins: [
+    react(),
+    {
+      // Keep the brand in one place (brand.json) rather than hard-coding it in index.html.
+      name: 'brand-html',
+      transformIndexHtml: (html) => html.replaceAll('%BRAND_NAME%', brand.name).replaceAll('%BRAND_THEME%', brand.themeColor),
+    },
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['icon.svg'],
+      manifest: {
+        name: brand.name,
+        short_name: brand.shortName,
+        description: brand.tagline.en,
+        theme_color: brand.themeColor,
+        background_color: brand.backgroundColor,
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '/',
+        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+      },
+      workbox: {
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            // Region data and points: try the network, fall back to the last copy when offline.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/regions') || url.pathname === '/api/config',
+            handler: 'NetworkFirst',
+            method: 'GET',
+            options: { cacheName: 'api-data', networkTimeoutSeconds: 4, expiration: { maxEntries: 200, maxAgeSeconds: 7 * 86400 } },
+          },
+          {
+            // Basemap styles, tiles, fonts and sprites from the tile host.
+            urlPattern: ({ url }) => url.hostname === 'tiles.openfreemap.org',
+            handler: 'CacheFirst',
+            options: { cacheName: 'basemap', expiration: { maxEntries: 3000, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+          },
+        ],
+      },
+      devOptions: { enabled: false },
+    }),
+  ],
+  server: {
+    port: 5173,
+    host: true,
+    // Lets a temporary HTTPS tunnel reach the dev server for testing on another device.
+    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run'],
+    proxy: { '/api': API_TARGET },
+  },
+  preview: {
+    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run'],
+    proxy: { '/api': API_TARGET },
+  },
+});

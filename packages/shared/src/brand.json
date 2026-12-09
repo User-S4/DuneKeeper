@@ -1,0 +1,11 @@
+{
+  "name": "DuneKeeper",
+  "shortName": "DuneKeeper",
+  "slug": "dunekeeper",
+  "tagline": {
+    "en": "Refill, leave it clean, keep the camels safe.",
+    "ar": "أعد التعبئة، اترك المكان نظيفًا، واحمِ الإبل."
+  },
+  "themeColor": "#b4652a",
+  "backgroundColor": "#faf6ef"
+}

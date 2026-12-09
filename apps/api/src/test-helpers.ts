@@ -1,0 +1,112 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PROFILES, type ProfileId, type ProfileSettings, type SimScenario } from '@app/shared';
+import { MockVisionProvider, type VisionProvider } from '@app/vlm';
+import { createApp } from './app';
+import { REPO_ROOT, type AppConfig } from './config';
+import { openDb } from './db';
+import { RegionRegistry } from './regions/registry';
+import { VerificationRunner } from './verification/runner';
+
+export const DEVICE = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
+export const DEVICE_2 = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d';
+export const DEMO_CENTER: [number, number] = [-4.012, 31.135];
+export const REFILL_A: [number, number] = [-4.021, 31.148];
+
+/** A throwaway private "live" pack for profile filtering tests. */
+export function makePrivatePackDir(): string {
+  const tmp = mkdtempSync(join(tmpdir(), 'regions-'));
+  const privDir = join(tmp, 'regions.private');
+  mkdirSync(join(privDir, 'test-live'), { recursive: true });
+  writeFileSync(
+    join(privDir, 'test-live', 'region.json'),
+    JSON.stringify({
+      id: 'test-live',
+      kind: 'live',
+      name: { en: 'Test live' },
+      center: [10, 10],
+      boundary: { type: 'Polygon', coordinates: [[[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1], [9.9, 9.9]]] },
+      pois: [{ id: 'r1', type: 'refill_station', name: { en: 'R1' }, location: [10, 10], qrToken: 'secret' }],
+      rewards: [{ id: 'v1', kind: 'voucher', title: { en: 'Voucher' }, cost: { bottlesSaved: 1, cleanCampsites: 0 } }],
+    }),
+  );
+  return privDir;
+}
+
+export function makeTestApp(
+  profileId: ProfileId,
+  opts: { privDir?: string; vision?: VisionProvider; staffToken?: string; profileOverride?: Partial<ProfileSettings> } = {},
+) {
+  const profile = { ...PROFILES[profileId], ...opts.profileOverride };
+  const config: AppConfig = {
+    profile,
+    port: 0,
+    dbPath: ':memory:',
+    regionDirs: [join(REPO_ROOT, 'regions'), ...(opts.privDir ? [opts.privDir] : [])],
+    vision: { provider: 'mock', apiKeys: {} },
+    corsOrigins: '*',
+    staffToken: opts.staffToken,
+  };
+  const regions = new RegionRegistry(profile, () => {});
+  regions.load(config.regionDirs, REPO_ROOT);
+  const db = openDb(':memory:');
+  const vision = opts.vision ?? new MockVisionProvider({ latencyMs: 0, honourHints: profileId === 'sim' });
+  const runner = new VerificationRunner({ config, db, regions, vision }, { log: () => {} });
+  const app = createApp({ config, db, regions, vision, runner });
+  return { app, db, runner, regions, config };
+}
+
+export type TestApp = ReturnType<typeof makeTestApp>;
+
+export const json = async (res: Response) => (await res.json()) as any;
+
+export function post(t: TestApp, path: string, body: unknown, device = DEVICE, headers: Record<string, string> = {}) {
+  return t.app.request(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-device-id': device, ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+export function get(t: TestApp, path: string, device = DEVICE, headers: Record<string, string> = {}) {
+  return t.app.request(path, { headers: { 'x-device-id': device, ...headers } });
+}
+
+/** Random bytes standing in for a JPEG; size passes the frame-size rule and every frame hashes differently. */
+export function fakeFrameBase64(bytes = 6000): string {
+  return randomBytes(bytes).toString('base64');
+}
+
+export function makeSubmission(
+  checkinClientId: string,
+  opts: { frames?: number; scenario?: SimScenario; location?: [number, number] | null; headings?: Array<number | null>; startOffsetMs?: number } = {},
+) {
+  const n = opts.frames ?? 5;
+  const start = Date.now() - 60_000 + (opts.startOffsetMs ?? 0);
+  const headings = opts.headings ?? Array.from({ length: n }, (_, i) => (i * 360) / n);
+  return {
+    clientId: crypto.randomUUID(),
+    checkinClientId,
+    startedAt: new Date(start).toISOString(),
+    finishedAt: new Date(start + n * 4000).toISOString(),
+    cameraSource: 'simulated' as const,
+    frames: Array.from({ length: n }, (_, i) => ({
+      imageBase64: fakeFrameBase64(),
+      mimeType: 'image/jpeg' as const,
+      capturedAt: new Date(start + i * 4000 + 1000).toISOString(),
+      heading: headings[i] ?? null,
+      location: opts.location === undefined ? DEMO_CENTER : opts.location,
+      accuracy: 5,
+      simScenario: opts.scenario,
+    })),
+  };
+}
+
+export async function checkIn(t: TestApp, region = 'demo-dunes', location: [number, number] = DEMO_CENTER, at = new Date(Date.now() - 2 * 3_600_000), device = DEVICE) {
+  const clientId = crypto.randomUUID();
+  const res = await post(t, `/api/regions/${region}/checkins`, { clientId, location, accuracy: 5, checkedInAt: at.toISOString() }, device);
+  if (res.status >= 300) throw new Error(`check-in failed: ${res.status} ${await res.text()}`);
+  return clientId;
+}
