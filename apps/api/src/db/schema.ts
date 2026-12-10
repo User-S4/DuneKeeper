@@ -91,6 +91,10 @@ export const submissions = sqliteTable(
     startedAt: text('started_at').notNull(),
     finishedAt: text('finished_at').notNull(),
     receivedAt: text('received_at').notNull(),
+    /** guided | compass | timed; null for scans from older app versions. */
+    captureMode: text('capture_mode'),
+    /** JSON ScanMeta: how the scan went (turn, restarts, recoveries, start point). */
+    scan: text('scan'),
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
     reviewerNote: text('reviewer_note'),
@@ -112,6 +116,12 @@ export const submissionFrames = sqliteTable(
     lat: real('lat'),
     accuracy: real('accuracy'),
     simScenario: text('sim_scenario'),
+    /** Guided scan: turn from the start of the sweep, tilt, sharpness, sun flag and target slot. */
+    turnDeg: real('turn_deg'),
+    pitchDeg: real('pitch_deg'),
+    sharpness: real('sharpness'),
+    bright: integer('bright', { mode: 'boolean' }),
+    slot: integer('slot'),
   },
   (t) => [primaryKey({ columns: [t.submissionId, t.idx] })],
 );
@@ -218,6 +228,8 @@ CREATE TABLE IF NOT EXISTS submissions (
   started_at TEXT NOT NULL,
   finished_at TEXT NOT NULL,
   received_at TEXT NOT NULL,
+  capture_mode TEXT,
+  scan TEXT,
   decided_at TEXT,
   decided_by TEXT,
   reviewer_note TEXT
@@ -237,6 +249,11 @@ CREATE TABLE IF NOT EXISTS submission_frames (
   lat REAL,
   accuracy REAL,
   sim_scenario TEXT,
+  turn_deg REAL,
+  pitch_deg REAL,
+  sharpness REAL,
+  bright INTEGER,
+  slot INTEGER,
   PRIMARY KEY (submission_id, idx)
 );
 
@@ -265,3 +282,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS claims_client ON claims(client_id);
 CREATE UNIQUE INDEX IF NOT EXISTS claims_code ON claims(code);
 CREATE INDEX IF NOT EXISTS claims_device ON claims(region_id, device_id);
 `;
+
+/**
+ * Columns added after the first release. `CREATE TABLE IF NOT EXISTS` leaves existing tables
+ * alone, so databases created earlier get these added on start-up.
+ */
+export const ADDED_COLUMNS: Array<{ table: string; column: string; type: string }> = [
+  { table: 'submissions', column: 'capture_mode', type: 'TEXT' },
+  { table: 'submissions', column: 'scan', type: 'TEXT' },
+  { table: 'submission_frames', column: 'turn_deg', type: 'REAL' },
+  { table: 'submission_frames', column: 'pitch_deg', type: 'REAL' },
+  { table: 'submission_frames', column: 'sharpness', type: 'REAL' },
+  { table: 'submission_frames', column: 'bright', type: 'INTEGER' },
+  { table: 'submission_frames', column: 'slot', type: 'INTEGER' },
+];

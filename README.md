@@ -1,95 +1,73 @@
-# DuneKeeper
+# Camel Safe
 
-An offline-first web app (PWA) for desert campers:
+**Refill, leave it clean, keep the camels safe.**
 
-- **Refill instead of buy:** a map of water refill points, bins, recycling bins and litter drop-off points, with live status reports from other campers.
-- **Leave it clean:** a live camera pan of the campsite before leaving, checked by a vision model through a rule-based verification pipeline.
-- **Get rewarded:** badges, prize-draw entries or partner vouchers for refills and verified clean campsites.
+Camel Safe is a mobile web app for people camping in the desert. It helps campers avoid single-use plastic, prove that their campsite is clean before they leave, and earn rewards for doing it.
 
-## Repository layout
+For setup, architecture and everything else technical, see [README_technical.md](README_technical.md).
 
-```
-apps/web         React + Vite PWA
-apps/api         Node API (Hono + SQLite)
-packages/shared  Types, schemas, profiles, geo helpers
-packages/vlm     Vision providers: mock, anthropic, openai, gemini
-regions/         Public region packs (synthetic demo data only)
-regions.private/ Real deployment packs (gitignored, never committed)
-scripts/         Tooling
-```
+## The problem
 
-## Getting started
+Camels roam freely through the same dunes where people camp. A plastic bag caught on a shrub, or a wrapper half-buried in the sand, can look and smell like food to them. Swallowed plastic does not break down. It builds up in the stomach into large, hard masses that block the gut, injure the stomach lining and let toxic bacteria grow.
 
-Requires Node 22.12 or newer.
+A 2021 veterinary study looked at about 30,000 dead camels examined in the UAE since 2008. About 300 had plastic masses in their stomachs, and the researchers estimate that plastic causes about 1% of camel deaths there ([Science News](https://www.sciencenews.org/article/camel-eating-plastic-trash-waste-deadly-masses)). Veterinary researchers have linked the problem directly to plastic left behind by campers.
 
-```bash
-npm install
-cp .env.example .env
-npm run dev
-```
+The problem keeps happening because:
 
-The web app runs at http://localhost:5173 and proxies `/api` to the API on port 8787.
+- **Bottled water is the default.** Campers don't know where they could refill, and nothing rewards bringing their own bottle.
+- **Nobody checks before campers leave.** If a campsite is checked at all, it is after the camper has gone, when nobody can be held responsible.
+- **Patrols can't cover the desert.** Rangers cannot inspect thousands of campsites scattered over open dunes.
+- **Doing the right thing goes unnoticed.** Campers who clean up get no recognition or reward.
+- **There is no data.** Organisers don't know where litter builds up, so bins and clean-ups can't be targeted.
 
-## Profiles
+## How Camel Safe helps
 
-Set `APP_PROFILE` in `.env`.
+Instead of cleaning up after campers have gone, Camel Safe works at the two moments that matter: **when a camper gets water**, and **when they pack up and leave**.
 
-| Profile      | Location / camera     | Regions                             | Vision        | Notes                                                    |
-| ------------ | --------------------- | ----------------------------------- | ------------- | -------------------------------------------------------- |
-| `sim`        | Simulated             | Demo packs, always falls back to demo | Mock allowed  | Tap the map to move the simulated device. Debug panel on. |
-| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points on the spot. Rewards are test-only. |
-| `production` | Real device           | Live packs only, by GPS             | Real provider | No debug tools, stricter verification.                   |
+### Refill instead of buy
 
-## Region packs
+- A map of water refill points, bins, recycling bins and litter drop-off points.
+- Live reports from other campers: whether a refill point has water, or whether a bin is full.
+- Each refill point has a printed QR code. Scanning it logs one bottle saved.
 
-A region pack is a folder with a `region.json` (see `packages/shared/src/region.ts` for the schema): a boundary polygon, points of interest, local rules and the rewards catalogue. The API picks the pack whose boundary contains the device's position.
+### Leave it clean
 
-- `regions/` holds only synthetic demo packs.
-- Packs with real deployment data go in `regions.private/<id>/region.json`. That folder is gitignored, and the API refuses to load a pack marked `"private": true` from any other folder.
+Campers check in when they arrive. Before leaving, they turn once on the spot with their phone, in a full circle, following an arrow, a speed gauge and a tilt guide on screen. The app keeps the sharpest photo at every 30°, giving 12 photos of the ground all around the campsite.
 
-## Vision providers
+The scan is checked in two stages:
 
-Set `VLM_PROVIDER` to `mock`, `anthropic`, `openai` or `gemini`, plus the matching API key. `VLM_MODEL` is required for `openai` and `gemini`. The mock provider is deterministic, and in the `sim` profile it plays back scenario hints (clean, light litter, heavy litter, not a campsite, unusable).
+1. **Simple rules first:** the scan was taken at the check-in point, after a minimum stay, covering the full circle with new photos. If a key rule fails, the scan is rejected without an AI check.
+2. **An AI vision model** then looks at each photo for litter: bottles, bags, food packaging, cans, glass, cigarette ends and more.
 
-## How campsite verification works
+Each scan ends with one result:
 
-1. **Arrival check-in:** the camper checks in where they set up camp.
-2. **Departure scan:** a live 360° camera pan. The app takes one downsized JPEG for each 60° compass sector, stamped with time, heading and GPS. There is no gallery or file upload anywhere. Without a compass, it captures on a timer and the case goes to staff review.
-3. **Offline queue:** scans, refills, check-ins and status reports are stored on the device and sent in order once there is signal.
-4. **Rules first:** deterministic checks run before any model call:
-   - enough frames, timestamps consistent, sync delay within limit
-   - check-in present, minimum stay since check-in
-   - frames inside the region and near the check-in point
-   - compass sweep wide enough
-   - frame size sane, no duplicate or re-used frames, daily limit not exceeded
+| Result | What it means |
+| --- | --- |
+| **Verified** | No litter found: safe for camels. |
+| **Needs cleanup** | Litter found. The camper sees what was found, picks it up and scans again. |
+| **Needs review** | The photos are unclear, so a member of staff decides. |
+| **Rejected** | A key rule failed, or the photos don't show a campsite. |
 
-   A failed hard rule rejects the scan without calling the model.
-5. **Vision model:** each frame gets a structured answer: is it a campsite, image quality, and litter by category. The answer is validated against a schema.
-6. **Aggregation:** litter is estimated as the highest count per category in any single frame (frames overlap, so counts are not summed). The result is one of:
-   - **Verified** (safe for camels)
-   - **Needs cleanup** (almost / not safe)
-   - **Needs review:** frames are ambiguous or a soft rule failed
-   - **Rejected**
-7. **Privacy:** frames are deleted once a decision is made. Frames for review cases are kept until staff decide or the profile's retention window runs out.
+### Get rewarded
 
-## Staff dashboard
+Refills and verified clean campsites earn badges and prize-draw entries. Where local partners take part, they can also be exchanged for vouchers.
 
-Open `/staff`. In production set `STAFF_TOKEN` (12+ characters); without it the dashboard is disabled. In `sim`/`field` it is open when no token is set. It shows:
+### For organisers
 
-- totals, daily charts and a litter hotspot heatmap
-- the review queue, with frames and model output
-- reward code redemption for partners
-- printable station QR codes
-- moderation of tester-added points
+A staff dashboard shows bottles saved, campsites verified and a heat map of litter hotspots. Staff use it to review unclear scans, redeem reward codes and print QR codes for refill points.
 
-Station QR codes encode `/r/<token>`, so any phone camera opens the app straight to logging the refill.
+## What makes it different
 
-## Checks
+- **Proof, not just reports.** Most litter apps let people report rubbish. Camel Safe proves a campsite is clean, which is what makes rewards possible.
+- **Hard to cheat.** Live camera only, location checked against the check-in point, a minimum stay, a full circle and duplicate-photo checks.
+- **Every scan has the same shape**, so results are fair and comparable.
+- **Plastic is tackled at both ends:** refills cut what comes in, and the scan cuts what is left behind.
+- **Made for the desert:** works without mobile signal, in Arabic and English, on any phone, with no app-store download.
 
-```bash
-npm run typecheck
-npm test
-npm run check:leaks
-```
+## Privacy
 
-`check:leaks` scans project files for terms listed in a local, gitignored `.leakwords.local` file (one term per line).
+Scan photos are deleted as soon as a decision is made. Photos sent for staff review are kept only until staff decide, for a limited time at most. Location is used only for refills, check-ins and scans.
+
+## Project status
+
+All the features above are built and covered by automated tests, and a simulation mode runs the whole flow on a computer. Field testing on real phones and connecting a real AI vision model are the next steps.

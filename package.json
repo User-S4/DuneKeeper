@@ -1,5 +1,5 @@
 {
-  "name": "dunekeeper",
+  "name": "camel-safe",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,10 @@
     "dev": "npm run dev:api & npm run dev:web & wait",
     "dev:api": "npm run dev -w @app/api",
     "dev:web": "npm run dev -w @app/web",
+    "serve": "npm run build && (npm run start -w @app/api & npm run preview -w @app/web -- --port 5173 --strictPort --host & wait)",
+    "tunnel": "node scripts/tunnel.mjs",
     "build": "npm run build -w @app/web",
+    "eval": "npm run eval -w @app/api --",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "check:leaks": "node scripts/check-leaks.mjs"

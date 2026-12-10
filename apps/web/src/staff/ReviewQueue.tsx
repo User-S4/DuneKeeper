@@ -28,6 +28,19 @@ export function ReviewQueue({ items, onDecided }: { items: ReviewItem[]; onDecid
           <p className="muted">
             {formatRelativeTime(item.receivedAt, i18n.language)} · {item.result?.visionProvider}/{item.result?.visionModel}
           </p>
+          {item.scan && (
+            <p className="muted small">
+              {t(`staff.scan.mode.${item.scan.mode}`)} ·{' '}
+              {t('staff.scan.summary', {
+                sweep: item.scan.sweepDeg,
+                seconds: item.scan.durationSec,
+                restarts: item.scan.restartsBeforeSuccess,
+                recoveries: item.scan.recoveries,
+                warnings: item.scan.warnings,
+              })}
+              {item.scan.startAnchor !== 'none' && ` · ${t(`staff.scan.anchor.${item.scan.startAnchor}`)}`}
+            </p>
+          )}
           <ul className="reasons">
             {item.reasons.map((r) => (
               <li key={r}>{reasonText(t, r)}</li>
@@ -40,7 +53,10 @@ export function ReviewQueue({ items, onDecided }: { items: ReviewItem[]; onDecid
                 <figure key={f.idx}>
                   <img src={f.src} alt={t('clean.frameAlt', { n: f.idx + 1 })} />
                   <figcaption>
-                    <span dir="ltr">{f.heading === null ? '–' : `${Math.round(f.heading)}°`}</span>
+                    <span dir="ltr">
+                      {typeof f.turnDeg === 'number' ? `${Math.round(f.turnDeg)}°` : f.heading === null ? '–' : `${Math.round(f.heading)}°`}
+                      {f.bright && ' ☀'}
+                    </span>
                     {analysis && (
                       <span>
                         {' · '}

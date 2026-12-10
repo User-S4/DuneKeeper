@@ -29,7 +29,10 @@ export function DebugPanel() {
           {config.vision.provider} / {config.vision.model}
         </dd>
       </dl>
-      <Link to="/staff">{t('debug.staffLink')}</Link>
+      <p className="row">
+        <Link to="/staff">{t('debug.staffLink')}</Link>
+        <Link to="/staff?tab=lab">{t('debug.photoTestLink')}</Link>
+      </p>
     </details>
   );
 }

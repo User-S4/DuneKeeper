@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import { ApiError, apiPost } from '../api/client';
+import { ApiError, NetworkError, apiPost } from '../api/client';
 
 export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
 
@@ -82,6 +82,8 @@ class Outbox {
   private listeners = new Set<Listener>();
   private resultListeners = new Set<ResultListener>();
   private running = false;
+  /** Set when sync() is called while a run is in progress, so items queued meanwhile go out in the same run. */
+  private again = false;
   private retryTimer: number | null = null;
   private failures = 0;
   lastSyncAt: string | null = null;
@@ -144,39 +146,56 @@ class Outbox {
   }
 
   async sync(): Promise<void> {
-    if (this.running || !navigator.onLine) return;
+    if (!navigator.onLine) return;
+    if (this.running) {
+      this.again = true;
+      return;
+    }
     this.running = true;
     if (this.retryTimer !== null) {
       window.clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
     try {
-      for (const item of await all()) {
-        if (item.state !== 'pending') continue;
-        try {
-          const response = await apiPost(item.path, item.body);
-          await remove(item.id);
-          this.failures = 0;
-          this.notifyResult({ item, ok: true, response });
-        } catch (err) {
-          if (err instanceof ApiError && PERMANENT_STATUSES.has(err.status)) {
-            await put({ ...item, state: 'failed', attempts: item.attempts + 1, lastError: err.code });
-            this.notifyResult({ item, ok: false, error: err.code });
-            continue;
-          }
-          // Network or server trouble: keep the order, stop here and retry later.
-          await put({ ...item, attempts: item.attempts + 1, lastError: err instanceof Error ? err.message : 'network' });
-          this.failures++;
-          const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));
-          this.retryTimer = window.setTimeout(() => void this.sync(), delay);
-          break;
-        }
-      }
+      let blocked = false;
+      do {
+        this.again = false;
+        blocked = await this.drain();
+      } while (this.again && !blocked);
       this.lastSyncAt = new Date().toISOString();
     } finally {
       this.running = false;
       await this.reload();
     }
+  }
+
+  /** Sends pending items oldest first. Returns true when a transient failure stopped the run. */
+  private async drain(): Promise<boolean> {
+    for (const item of await all()) {
+      if (item.state !== 'pending') continue;
+      try {
+        const response = await apiPost(item.path, item.body);
+        await remove(item.id);
+        this.failures = 0;
+        this.notifyResult({ item, ok: true, response });
+      } catch (err) {
+        if (err instanceof ApiError && PERMANENT_STATUSES.has(err.status)) {
+          await put({ ...item, state: 'failed', attempts: item.attempts + 1, lastError: err.code });
+          this.notifyResult({ item, ok: false, error: err.code });
+          continue;
+        }
+        // Network or server trouble: keep the order, stop here and retry later.
+        const code = err instanceof NetworkError ? err.code : err instanceof ApiError ? `server_${err.status}` : 'unreachable';
+        await put({ ...item, attempts: item.attempts + 1, lastError: code });
+        this.failures++;
+        const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));
+        this.retryTimer = window.setTimeout(() => void this.sync(), delay);
+        await this.reload();
+        return true;
+      }
+      await this.reload();
+    }
+    return false;
   }
 
   private notifyResult(r: SyncResult) {

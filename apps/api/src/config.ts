@@ -18,6 +18,10 @@ const EnvSchema = z.object({
   REGION_DIRS: z.string().default('regions,regions.private'),
   VLM_PROVIDER: z.enum(VISION_PROVIDER_IDS).default('mock'),
   VLM_MODEL: z.preprocess(emptyToUndefined, z.string().optional()),
+  // Optional per-provider models, so photo tests and evaluations can compare providers side by side.
+  VLM_MODEL_ANTHROPIC: z.preprocess(emptyToUndefined, z.string().optional()),
+  VLM_MODEL_OPENAI: z.preprocess(emptyToUndefined, z.string().optional()),
+  VLM_MODEL_GEMINI: z.preprocess(emptyToUndefined, z.string().optional()),
   VLM_EFFORT: z.preprocess(emptyToUndefined, z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional()),
   ANTHROPIC_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
   OPENAI_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
@@ -36,6 +40,8 @@ export interface AppConfig {
     model?: string;
     effort?: z.infer<typeof EnvSchema>['VLM_EFFORT'];
     apiKeys: { anthropic?: string; openai?: string; gemini?: string };
+    /** Model per provider; the active provider's entry also honours VLM_MODEL. */
+    models: { anthropic?: string; openai?: string; gemini?: string };
   };
   corsOrigins: string[] | '*';
   /** Shared secret for the staff dashboard. Unset outside production means the dashboard is open. */
@@ -54,6 +60,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(`Profile "${profile.id}" does not allow the mock vision provider. Set VLM_PROVIDER to a real provider.`);
   }
 
+  const keyVar = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY' } as const;
+  if (e.VLM_PROVIDER !== 'mock' && !e[keyVar[e.VLM_PROVIDER]]) {
+    throw new Error(`VLM_PROVIDER=${e.VLM_PROVIDER} needs ${keyVar[e.VLM_PROVIDER]} in .env.`);
+  }
+
   return {
     profile,
     port: e.PORT,
@@ -64,7 +75,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .map((d) => resolve(REPO_ROOT, d)),
     vision: {
       provider: e.VLM_PROVIDER,
-      model: e.VLM_MODEL,
+      model: e.VLM_MODEL ?? (e.VLM_PROVIDER === 'mock' ? undefined : { anthropic: e.VLM_MODEL_ANTHROPIC, openai: e.VLM_MODEL_OPENAI, gemini: e.VLM_MODEL_GEMINI }[e.VLM_PROVIDER]),
+      models: {
+        anthropic: e.VLM_MODEL_ANTHROPIC ?? (e.VLM_PROVIDER === 'anthropic' ? e.VLM_MODEL : undefined),
+        openai: e.VLM_MODEL_OPENAI ?? (e.VLM_PROVIDER === 'openai' ? e.VLM_MODEL : undefined),
+        gemini: e.VLM_MODEL_GEMINI ?? (e.VLM_PROVIDER === 'gemini' ? e.VLM_MODEL : undefined),
+      },
       effort: e.VLM_EFFORT,
       apiKeys: { anthropic: e.ANTHROPIC_API_KEY, openai: e.OPENAI_API_KEY, gemini: e.GEMINI_API_KEY },
     },

@@ -20,6 +20,9 @@ data/
 # private region packs (real deployment regions must never be committed)
 regions.private/
 
+# private documents (pitch material that names the real region)
+private-docs/
+
 # local leak deny-list (lists the words that must not appear in the repo)
 .leakwords.local
 
@@ -27,3 +30,6 @@ regions.private/
 .DS_Store
 .vscode/
 .idea/
+
+# Evaluation photos (may show people, plates or private sites)
+eval-data/

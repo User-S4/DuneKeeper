@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SIM_SCENARIOS, type FrameAnalysis, type LitterCategory } from './vision';
+import { ScanMetaSchema } from './scan';
 import type { LocalizedText, Reward } from './region';
 
 const LngLatSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
@@ -47,7 +48,8 @@ export type CheckinInput = z.infer<typeof CheckinInputSchema>;
 
 /** Hard cap on one encoded frame. The client downsizes to ~1024 px JPEG, typically 60–200 KB. */
 export const MAX_FRAME_BASE64_CHARS = 1_600_000;
-export const MAX_FRAMES = 8;
+/** A guided scan takes one frame every 30°, so 12. */
+export const MAX_FRAMES = 12;
 
 export const SubmissionFrameSchema = z.object({
   imageBase64: z.string().min(100).max(MAX_FRAME_BASE64_CHARS),
@@ -59,6 +61,16 @@ export const SubmissionFrameSchema = z.object({
   accuracy: z.number().nonnegative().nullable(),
   /** Simulated camera only; ignored outside the sim profile. */
   simScenario: z.enum(SIM_SCENARIOS).optional(),
+  /** Guided scan: turn from the start of the sweep (gyroscope), degrees. */
+  turnDeg: z.number().min(-180).max(1080).nullable().optional(),
+  /** Guided scan: camera tilt, degrees. Negative = below the horizon. */
+  pitchDeg: z.number().min(-90).max(90).nullable().optional(),
+  /** Guided scan: relative sharpness score of the kept image. */
+  sharpness: z.number().min(0).nullable().optional(),
+  /** Guided scan: taken facing the sun (many blown-out pixels). */
+  bright: z.boolean().optional(),
+  /** Guided scan: which 30° target this frame fills (0 = where the turn started). */
+  slot: z.number().int().min(0).max(35).nullable().optional(),
 });
 export type SubmissionFrame = z.infer<typeof SubmissionFrameSchema>;
 
@@ -69,6 +81,8 @@ export const CampsiteSubmissionInputSchema = z.object({
   finishedAt: z.string().datetime(),
   cameraSource: z.enum(['device', 'simulated']),
   frames: z.array(SubmissionFrameSchema).min(1).max(MAX_FRAMES),
+  /** How the scan was guided and how it went. Missing on scans queued by older app versions. */
+  scan: ScanMetaSchema.optional(),
 });
 export type CampsiteSubmissionInput = z.infer<typeof CampsiteSubmissionInputSchema>;
 

@@ -53,11 +53,11 @@ export default defineConfig({
     port: 5173,
     host: true,
     // Lets a temporary HTTPS tunnel reach the dev server for testing on another device.
-    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run'],
+    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.pinggy.link', '.pinggy-free.link', '.pinggy.net'],
     proxy: { '/api': API_TARGET },
   },
   preview: {
-    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run'],
+    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.pinggy.link', '.pinggy-free.link', '.pinggy.net'],
     proxy: { '/api': API_TARGET },
   },
 });

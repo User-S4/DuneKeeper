@@ -45,7 +45,7 @@ export function makeTestApp(
     port: 0,
     dbPath: ':memory:',
     regionDirs: [join(REPO_ROOT, 'regions'), ...(opts.privDir ? [opts.privDir] : [])],
-    vision: { provider: 'mock', apiKeys: {} },
+    vision: { provider: 'mock', apiKeys: {}, models: {} },
     corsOrigins: '*',
     staffToken: opts.staffToken,
   };
