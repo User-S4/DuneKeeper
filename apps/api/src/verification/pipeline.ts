@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, gte, ne, sql } from 'drizzle-orm';
-import type { FrameResult, SimScenario, VerificationResult } from '@app/shared';
-import { VisionOutputError, type VisionProvider } from '@app/vlm';
+import type { FrameResult, ScanMeta, SimScenario, VerificationResult } from '@app/shared';
+import { VisionOutputError, type FrameInput, type VisionProvider } from '@app/vlm';
 import type { AppConfig } from '../config';
 import { schema, type Db } from '../db';
 import type { RegionRegistry } from '../regions/registry';
@@ -44,6 +44,29 @@ async function analyzeWithRetry(vision: VisionProvider, frame: Parameters<Vision
       if (err instanceof VisionOutputError || attempt >= 1) throw err;
     }
   }
+}
+
+/**
+ * Send frames to the vision model, a few at a time. A frame whose analysis fails is kept with
+ * `analysis: null`; failures caused by the service itself (not by bad output) are counted so the
+ * caller can retry later instead of judging on too little evidence.
+ */
+export async function analyzeFrames(
+  vision: VisionProvider,
+  inputs: FrameInput[],
+  headings: Array<number | null> = [],
+): Promise<{ frameResults: FrameResult[]; transientFailures: number }> {
+  let transientFailures = 0;
+  const frameResults = await mapLimit(inputs, FRAME_CONCURRENCY, async (input, i): Promise<FrameResult> => {
+    const heading = headings[i] ?? null;
+    try {
+      return { index: i, heading, analysis: await analyzeWithRetry(vision, input) };
+    } catch (err) {
+      if (!(err instanceof VisionOutputError)) transientFailures++;
+      return { index: i, heading, analysis: null, error: err instanceof Error ? err.message.slice(0, 200) : 'unknown error' };
+    }
+  });
+  return { frameResults, transientFailures };
 }
 
 /**
@@ -119,10 +142,13 @@ export async function verifySubmission(deps: PipelineDeps, submissionId: string)
       finishedAt: sub.finishedAt,
       receivedAt: sub.receivedAt,
       cameraSource: sub.cameraSource as 'device' | 'simulated',
+      scan: sub.scan ? (JSON.parse(sub.scan) as ScanMeta) : null,
     },
     frames: frames.map((f, i) => ({
       capturedAt: f.capturedAt,
       heading: f.heading,
+      turnDeg: f.turnDeg,
+      pitchDeg: f.pitchDeg,
       location: f.lng !== null && f.lat !== null ? [f.lng, f.lat] : null,
       accuracy: f.accuracy,
       bytes: f.data.length,
@@ -148,20 +174,15 @@ export async function verifySubmission(deps: PipelineDeps, submissionId: string)
     });
   }
 
-  let transientFailures = 0;
-  const frameResults: FrameResult[] = await mapLimit(frames, FRAME_CONCURRENCY, async (f, i) => {
-    try {
-      const analysis = await analyzeWithRetry(vision, {
-        imageBase64: f.data.toString('base64'),
-        mimeType: f.mimeType as 'image/jpeg',
-        simScenario: profile.id === 'sim' ? ((f.simScenario ?? undefined) as SimScenario | undefined) : undefined,
-      });
-      return { index: i, heading: f.heading, analysis };
-    } catch (err) {
-      if (!(err instanceof VisionOutputError)) transientFailures++;
-      return { index: i, heading: f.heading, analysis: null, error: err instanceof Error ? err.message.slice(0, 200) : 'unknown error' };
-    }
-  });
+  const { frameResults, transientFailures } = await analyzeFrames(
+    vision,
+    frames.map((f) => ({
+      imageBase64: f.data.toString('base64'),
+      mimeType: f.mimeType as 'image/jpeg',
+      simScenario: profile.id === 'sim' ? ((f.simScenario ?? undefined) as SimScenario | undefined) : undefined,
+    })),
+    frames.map((f) => f.heading),
+  );
 
   if (transientFailures * 2 > frames.length) {
     db.update(schema.submissions).set({ status: 'queued' }).where(eq(schema.submissions.id, submissionId)).run();

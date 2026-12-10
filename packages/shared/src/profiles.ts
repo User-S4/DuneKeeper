@@ -1,3 +1,5 @@
+import { DEFAULT_GUIDED_SCAN, type GuidedScanSettings } from './scan';
+
 /**
  * Runtime profiles decide *how* the app behaves (sensors, strictness, debug tools).
  * Region packs decide *where* and *what* (boundary, points, rewards). The two are independent:
@@ -48,6 +50,8 @@ export interface ProfileSettings {
   rewardsAreReal: boolean;
   debugPanel: boolean;
   verification: VerificationThresholds;
+  /** Speed, tilt and timing limits of the guided 360° scan. */
+  guidedScan: GuidedScanSettings;
 }
 
 export const PROFILES: Record<ProfileId, ProfileSettings> = {
@@ -71,6 +75,7 @@ export const PROFILES: Record<ProfileId, ProfileSettings> = {
       maxSubmissionsPerDay: 20,
       reviewFrameRetentionHours: 72,
     },
+    guidedScan: DEFAULT_GUIDED_SCAN,
   },
   field: {
     id: 'field',
@@ -92,6 +97,7 @@ export const PROFILES: Record<ProfileId, ProfileSettings> = {
       maxSubmissionsPerDay: 10,
       reviewFrameRetentionHours: 72,
     },
+    guidedScan: DEFAULT_GUIDED_SCAN,
   },
   production: {
     id: 'production',
@@ -113,6 +119,7 @@ export const PROFILES: Record<ProfileId, ProfileSettings> = {
       maxSubmissionsPerDay: 3,
       reviewFrameRetentionHours: 168,
     },
+    guidedScan: DEFAULT_GUIDED_SCAN,
   },
 };
 

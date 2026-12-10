@@ -18,7 +18,7 @@ const words = readFileSync(listPath, 'utf8')
   .map((l) => l.trim().toLowerCase())
   .filter((l) => l && !l.startsWith('#'));
 
-const IGNORED_DIRS = new Set(['node_modules', 'dist', 'dev-dist', 'coverage', 'data', 'regions.private', '.git', '.vscode', '.idea']);
+const IGNORED_DIRS = new Set(['node_modules', 'dist', 'dev-dist', 'coverage', 'data', 'regions.private', 'private-docs', '.git', '.vscode', '.idea']);
 const IGNORED_FILES = new Set(['.leakwords.local', '.env', 'package-lock.json']);
 const BINARY_EXT = /\.(png|jpe?g|webp|gif|ico|pmtiles|db|woff2?|ttf)$/i;
 

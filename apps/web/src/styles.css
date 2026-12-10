@@ -110,7 +110,26 @@ button {
 .app {
   display: grid;
   grid-template-rows: var(--topbar-h) auto 1fr var(--tabbar-h);
+  grid-template-columns: 100%;
+  grid-template-areas: 'top' 'banner' 'content' 'tabs';
   height: 100dvh;
+}
+
+/* Pin each part to its row, so a missing banner never shifts the tab bar into the stretchy row. */
+.app > .topbar {
+  grid-area: top;
+}
+
+.app > .banner {
+  grid-area: banner;
+}
+
+.app > .content {
+  grid-area: content;
+}
+
+.app > .tabbar {
+  grid-area: tabs;
 }
 
 /* Top bar */
@@ -706,10 +725,142 @@ button {
   display: none;
 }
 
-.capture-overlay {
+/* Guided scan: portrait camera with the guide drawn on top. */
+.viewfinder.portrait {
+  aspect-ratio: 3 / 4;
+  max-height: 68vh;
+  margin-inline: auto;
+}
+
+.guide {
   position: absolute;
-  inset-block-end: 8px;
-  inset-inline-end: 8px;
+  inset: 0;
+  pointer-events: none;
+  color: #fff;
+}
+
+.guide-arrow {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.5));
+  animation: guide-nudge 1.2s ease-in-out infinite;
+}
+
+.guide-arrow path {
+  fill: rgb(255 255 255 / 0.9);
+}
+
+.guide-arrow.speed-fast path {
+  fill: #fbbf24;
+}
+
+.guide-arrow.speed-too_fast path {
+  fill: #f87171;
+}
+
+.guide-arrow.back svg {
+  transform: scaleX(-1);
+}
+
+@keyframes guide-nudge {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 10px 0; }
+}
+
+.guide-arrow.back {
+  animation-name: guide-nudge-back;
+}
+
+@keyframes guide-nudge-back {
+  0%, 100% { translate: 0 0; }
+  50% { translate: -10px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-arrow { animation: none; }
+}
+
+.guide-speed {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 48px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.guide-speed .zone,
+.guide-tilt .zone {
+  position: absolute;
+}
+
+.guide-speed .zone {
+  top: 0;
+  bottom: 0;
+}
+
+.zone.slow { background: rgb(255 255 255 / 0.25); }
+.zone.ok { background: rgb(74 222 128 / 0.85); }
+.zone.warn { background: rgb(251 191 36 / 0.85); }
+.zone.bad { background: rgb(248 113 113 / 0.85); }
+
+.guide-speed .marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  margin-left: -2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+  transition: left 80ms linear;
+}
+
+.guide-tilt {
+  position: absolute;
+  top: 12px;
+  bottom: 136px;
+  right: 12px;
+  width: 24px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgb(248 113 113 / 0.55);
+}
+
+.guide-tilt .zone {
+  left: 0;
+  right: 0;
+}
+
+.guide-tilt .target {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  margin-top: -1px;
+  background: rgb(255 255 255 / 0.9);
+}
+
+.guide-tilt .marker {
+  position: absolute;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55);
+  transition: top 80ms linear;
+}
+
+.guide-ring {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
   background: rgb(0 0 0 / 0.45);
   border-radius: 50%;
 }
@@ -720,12 +871,20 @@ button {
   margin-block-start: 8px;
 }
 
+.capture-note {
+  text-align: center;
+}
+
 .ring-off {
   stroke: rgb(255 255 255 / 0.3);
 }
 
 .ring-on {
   stroke: #4ade80;
+}
+
+.ring-missed {
+  stroke: #fbbf24;
 }
 
 .ring-needle {
@@ -788,6 +947,34 @@ button {
 .rating-not_safe,
 .rating-almost {
   color: var(--warn-text);
+}
+
+.history li > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.dot-verified {
+  background: #2a8a4a;
+}
+
+.dot-needs_cleanup {
+  background: #c2410c;
+}
+
+.dot-needs_review,
+.dot-queued,
+.dot-processing {
+  background: var(--sim);
 }
 
 .reasons {
@@ -1076,4 +1263,138 @@ button {
     overflow: visible;
     height: auto;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Staff photo test                                                    */
+/* ------------------------------------------------------------------ */
+
+.field select {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.field.inline select {
+  padding: 6px 10px;
+}
+
+.dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block: 12px;
+  padding: 16px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+}
+
+.dropzone p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.dropzone.over {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.thumbs figure {
+  position: relative;
+}
+
+.thumbs figcaption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumb-remove {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tag-ok {
+  color: var(--ok-text);
+  border-color: currentColor;
+}
+
+.tag-warn {
+  color: var(--warn-text);
+  border-color: currentColor;
+}
+
+.lab-frames {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.lab-frame {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.lab-frame img {
+  width: 120px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.lab-frame p {
+  margin: 0 0 4px;
+}
+
+.lab-frame-label {
+  font-weight: 600;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-litter {
+  margin: 4px 0;
+  padding-inline-start: 16px;
 }

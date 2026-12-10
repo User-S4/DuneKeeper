@@ -1,18 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { SIM_SCENARIOS, haversineMeters, type SimScenario, type SubmissionSummary } from '@app/shared';
+import { DEFAULT_GUIDED_SCAN, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
 import { paths } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
-import { useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
-import { CoverageRing } from '../components/CoverageRing';
+import { SIM_CANVAS, SIM_SWEEPS, useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
+import { ScanGuide } from '../components/ScanGuide';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
 import { outbox } from '../sync/outbox';
 import { useOutbox } from '../sync/useOutbox';
 import type { Fix } from '../location/sources';
-
-const SIM_SWEEPS: SimSweep[] = ['full', 'narrow', 'none'];
 
 export function reasonText(t: TFunction, reason: string): string {
   if (reason.startsWith('check:')) return t(`reasons.check.${reason.slice(6)}`);
@@ -37,17 +35,20 @@ export function LeaveCleanPage() {
   }, [fix]);
 
   const [scenario, setScenario] = useState<SimScenario>('clean');
-  const [sweep, setSweep] = useState<SimSweep>('full');
+  const [sweep, setSweep] = useState<SimSweep>('steady');
+  const [anchor, setAnchor] = useState<StartAnchor>('none');
+  const guided = profile?.guidedScan ?? DEFAULT_GUIDED_SCAN;
   const capture = useCampsiteCapture({
     mode: simulatedCamera ? 'simulated' : 'device',
     fixRef,
+    settings: guided,
     maxDurationSec: profile?.verification.maxCaptureDurationSec ?? 90,
     sim: simulatedCamera ? { scenario, sweep } : undefined,
   });
 
   const pendingSubmissions = items.filter((i) => i.kind === 'submission');
   const latest: SubmissionSummary | undefined = summary?.submissions[0];
-  const minFrames = profile?.verification.minFrames ?? 4;
+  const minFrames = capture.captureMode === 'timed' || capture.captureMode === null ? (profile?.verification.minFrames ?? 4) : guided.minFrames;
   const minStay = profile?.verification.minCheckinAgeMinutes ?? 0;
   const stayMinutes = checkin ? Math.floor((Date.now() - new Date(checkin.checkedInAt).getTime()) / 60_000) : 0;
   const distance = checkin && fix ? haversineMeters(fix.position, checkin.location) : null;
@@ -73,6 +74,7 @@ export function LeaveCleanPage() {
         finishedAt: capture.finishedAt ?? new Date().toISOString(),
         cameraSource: simulatedCamera ? 'simulated' : 'device',
         frames: capture.frames.map(({ previewUrl: _p, bytes: _b, ...f }) => f),
+        scan: capture.scanMeta(anchor),
       });
       if (!navigator.onLine) notify({ tone: 'ok', key: 'clean.queuedOffline' });
       capture.reset();
@@ -81,14 +83,24 @@ export function LeaveCleanPage() {
     }
   }
 
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine;
   const statusBlock = useMemo(() => {
+    let pendingCard: ReactNode = null;
     if (pendingSubmissions.length > 0) {
       const failed = pendingSubmissions.find((p) => p.state === 'failed');
-      return (
+      const stalled = pendingSubmissions.find((p) => p.state === 'pending' && p.lastError);
+      let message: string;
+      if (failed) message = t('clean.uploadFailed', { error: failed.lastError ?? '' });
+      else if (!online) message = t('clean.waitingUpload');
+      else if (stalled) {
+        const code = stalled.lastError?.startsWith('server_') ? 'server' : (stalled.lastError ?? 'unreachable');
+        message = t('clean.retrying', { reason: t(`sync.error.${code}`, { defaultValue: t('sync.error.unreachable') }) });
+      } else message = pendingSubmissions.length > 1 ? t('clean.uploadingMany', { count: pendingSubmissions.length }) : t('clean.uploading');
+      pendingCard = (
         <section className="card">
           <h2>{t('clean.statusTitle')}</h2>
-          <p>{failed ? t('clean.uploadFailed', { error: failed.lastError ?? '' }) : t('clean.waitingUpload')}</p>
-          {failed && (
+          <p>{message}</p>
+          {failed ? (
             <div className="row">
               <button className="btn small" onClick={() => void outbox.retry(failed.id)}>
                 {t('common.retry')}
@@ -97,36 +109,66 @@ export function LeaveCleanPage() {
                 {t('common.discard')}
               </button>
             </div>
+          ) : (
+            stalled &&
+            online && (
+              <div className="row">
+                <button className="btn small" onClick={() => void outbox.sync()}>
+                  {t('clean.tryNow')}
+                </button>
+              </div>
+            )
           )}
         </section>
       );
     }
-    if (!latest) return null;
+    const earlier = summary?.submissions.slice(1, 6) ?? [];
     return (
-      <section className={`card result result-${latest.status}`}>
-        <h2>{t(`clean.status.${latest.status}`)}</h2>
-        {latest.rating && <p className={`rating rating-${latest.rating}`}>{t(`clean.rating.${latest.rating}`)}</p>}
-        {latest.litter.length > 0 && (
-          <ul className="list">
-            {latest.litter.map((l) => (
-              <li key={l.category}>
-                <span>{t(`litter.${l.category}`)}</span>
-                <strong>{l.count}</strong>
-              </li>
-            ))}
-          </ul>
+      <>
+        {pendingCard}
+        {latest && (
+          <section className={`card result result-${latest.status}`}>
+            <h2>{t(`clean.status.${latest.status}`)}</h2>
+            {latest.rating && <p className={`rating rating-${latest.rating}`}>{t(`clean.rating.${latest.rating}`)}</p>}
+            {latest.litter.length > 0 && (
+              <ul className="list">
+                {latest.litter.map((l) => (
+                  <li key={l.category}>
+                    <span>{t(`litter.${l.category}`)}</span>
+                    <strong>{l.count}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {latest.status !== 'verified' && latest.reasons.length > 0 && (
+              <ul className="reasons">
+                {latest.reasons.map((r) => (
+                  <li key={r}>{reasonText(t, r)}</li>
+                ))}
+              </ul>
+            )}
+            <p className="muted">{formatRelativeTime(latest.receivedAt, lang)}</p>
+          </section>
         )}
-        {latest.status !== 'verified' && latest.reasons.length > 0 && (
-          <ul className="reasons">
-            {latest.reasons.map((r) => (
-              <li key={r}>{reasonText(t, r)}</li>
-            ))}
-          </ul>
+        {earlier.length > 0 && (
+          <section className="card">
+            <h2>{t('clean.history')}</h2>
+            <ul className="list history">
+              {earlier.map((s) => (
+                <li key={s.id}>
+                  <span>
+                    <span className={`dot dot-${s.status}`} aria-hidden="true" />
+                    {s.rating ? t(`clean.rating.${s.rating}`) : t(`clean.status.${s.status}`)}
+                  </span>
+                  <span className="muted">{formatRelativeTime(s.receivedAt, lang)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-        <p className="muted">{formatRelativeTime(latest.receivedAt, lang)}</p>
-      </section>
+      </>
     );
-  }, [pendingSubmissions, latest, t, lang]);
+  }, [pendingSubmissions, latest, summary, online, t, lang]);
 
   if (!regionId || !profile) {
     return (
@@ -143,6 +185,8 @@ export function LeaveCleanPage() {
     <div className="page">
       <h1>{t('clean.title')}</h1>
       <p className="muted">{t('clean.intro')}</p>
+      {/* Real camera but no real model: results would not reflect the photos. */}
+      {!simulatedCamera && config?.vision.provider === 'mock' && <p className="banner">{t('clean.mockVision')}</p>}
 
       {/* Step 1: arrival check-in */}
       {!checkin ? (
@@ -190,7 +234,7 @@ export function LeaveCleanPage() {
               </fieldset>
               <fieldset className="choice">
                 <legend>{t('clean.simSweep')}</legend>
-                <div className="seg">
+                <div className="seg wrap">
                   {SIM_SWEEPS.map((s) => (
                     <button key={s} type="button" aria-pressed={sweep === s} onClick={() => setSweep(s)}>
                       {t(`clean.sweep.${s}`)}
@@ -202,32 +246,65 @@ export function LeaveCleanPage() {
           )}
 
           <div className={`capture ${capturing ? '' : 'hidden'}`}>
-            <div className="viewfinder">
-              {simulatedCamera ? <canvas ref={capture.canvasRef} width={960} height={540} /> : <video ref={capture.videoRef} playsInline muted />}
-              <div className="capture-overlay">
-                <CoverageRing covered={capture.covered} heading={capture.heading} />
-              </div>
+            <div className="viewfinder portrait">
+              {simulatedCamera ? <canvas ref={capture.canvasRef} width={SIM_CANVAS.width} height={SIM_CANVAS.height} /> : <video ref={capture.videoRef} playsInline muted />}
+              {capture.status && capture.captureMode !== 'timed' && <ScanGuide status={capture.status} settings={guided} compassOnly={capture.captureMode === 'compass'} />}
             </div>
-            <p className="capture-hint">
-              {capture.compass === 'no' ? t('clean.noCompass') : t('clean.turnSlowly')} · {t('clean.framesTaken', { n: capture.frames.length })}
+            <p className="capture-hint" aria-live="polite">
+              {capture.state === 'starting' || !capture.captureMode
+                ? t('clean.guide.starting')
+                : capture.captureMode === 'timed'
+                  ? `${t('clean.noCompass')} · ${t('clean.framesTaken', { n: capture.frames.length })}`
+                  : t(`clean.guide.${capture.status?.hint ?? 'aim'}`)}
             </p>
+            {capture.captureMode === 'compass' && <p className="muted small capture-note">{t('clean.guide.compassOnly')}</p>}
             <div className="row">
               <button className="btn ghost" onClick={capture.reset}>
                 {t('common.cancel')}
               </button>
-              <button className="btn primary" disabled={capture.frames.length < minFrames} onClick={capture.finish}>
-                {t('clean.finish')}
-              </button>
+              {capture.captureMode === 'timed' && (
+                <button className="btn primary" disabled={capture.frames.length < minFrames} onClick={capture.finish}>
+                  {t('clean.finish')}
+                </button>
+              )}
             </div>
           </div>
 
           {capture.state === 'idle' && (
             <>
               <p>{t('clean.scanHint')}</p>
+              <fieldset className="choice">
+                <legend>{t('clean.anchor.title')}</legend>
+                <div className="seg">
+                  {START_ANCHORS.map((a) => (
+                    <button key={a} type="button" aria-pressed={anchor === a} onClick={() => setAnchor(a)}>
+                      {t(`clean.anchor.${a}`)}
+                    </button>
+                  ))}
+                </div>
+                <p className="muted small">{t(`clean.anchor.hint_${anchor}`)}</p>
+              </fieldset>
               <button className="btn primary big" onClick={() => void capture.start()}>
                 {t('clean.startScan')}
               </button>
               <p className="muted small">{t('clean.privacy')}</p>
+            </>
+          )}
+
+          {capture.state === 'failed' && (
+            <>
+              <p className="banner banner-error" role="alert">
+                {t(`clean.restart.${capture.failReason ?? 'stalled'}`)}
+              </p>
+              {capture.restarts >= 3 && <p className="muted small">{t('clean.restartTips')}</p>}
+              <div className="row">
+                <button className="btn ghost" onClick={capture.reset}>
+                  {t('common.cancel')}
+                </button>
+                <button className="btn primary" onClick={() => void capture.start()}>
+                  {t('clean.startAgain')}
+                </button>
+              </div>
             </>
           )}
 
@@ -246,7 +323,7 @@ export function LeaveCleanPage() {
                 {capture.frames.map((f, i) => (
                   <figure key={i}>
                     <img src={f.previewUrl} alt={t('clean.frameAlt', { n: i + 1 })} />
-                    <figcaption dir="ltr">{f.heading === null ? '–' : `${Math.round(f.heading)}°`}</figcaption>
+                    <figcaption dir="ltr">{typeof f.turnDeg === 'number' ? `${Math.round(f.turnDeg)}°` : f.heading === null ? '–' : `${Math.round(f.heading)}°`}</figcaption>
                   </figure>
                 ))}
               </div>

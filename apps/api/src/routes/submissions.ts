@@ -7,8 +7,8 @@ import { schema } from '../db';
 import { requireDevice, type AppDeps, type AppEnv } from '../context';
 import { sha256 } from '../verification/pipeline';
 
-/** 8 frames × ~1.6 MB base64 worst case, plus JSON overhead. */
-const MAX_BODY_BYTES = 14 * 1024 * 1024;
+/** 12 frames × ~1.6 MB base64 worst case, plus JSON overhead. Real guided scans are ~1.5–2.5 MB. */
+const MAX_BODY_BYTES = 22 * 1024 * 1024;
 
 export function submissionRoutes({ db, regions, runner }: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -48,6 +48,8 @@ export function submissionRoutes({ db, regions, runner }: AppDeps) {
           startedAt: s.startedAt,
           finishedAt: s.finishedAt,
           receivedAt: new Date().toISOString(),
+          captureMode: s.scan?.mode ?? null,
+          scan: s.scan ? JSON.stringify(s.scan) : null,
         })
         .run();
       s.frames.forEach((f, idx) => {
@@ -64,6 +66,11 @@ export function submissionRoutes({ db, regions, runner }: AppDeps) {
             lat: f.location?.[1] ?? null,
             accuracy: f.accuracy,
             simScenario: f.simScenario ?? null,
+            turnDeg: f.turnDeg ?? null,
+            pitchDeg: f.pitchDeg ?? null,
+            sharpness: f.sharpness ?? null,
+            bright: f.bright ?? null,
+            slot: f.slot ?? null,
           })
           .run();
         tx.insert(schema.frameHashes).values({ sha256: sha256(data), submissionId: id, deviceId }).onConflictDoNothing().run();

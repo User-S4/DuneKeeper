@@ -7,11 +7,12 @@ import { writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
 import { DailyColumns } from '../staff/DailyColumns';
 import { HotspotMap } from '../staff/HotspotMap';
+import { PhotoTest } from '../staff/PhotoTest';
 import { ReviewQueue } from '../staff/ReviewQueue';
 import { StationCodes } from '../staff/StationCodes';
 
-type Tab = 'overview' | 'review' | 'redeem' | 'codes' | 'points';
-const TABS: Tab[] = ['overview', 'review', 'redeem', 'codes', 'points'];
+type Tab = 'overview' | 'review' | 'lab' | 'redeem' | 'codes' | 'points';
+const TABS: Tab[] = ['overview', 'review', 'lab', 'redeem', 'codes', 'points'];
 
 export function StaffPage() {
   const { t, i18n } = useTranslation();
@@ -22,7 +23,7 @@ export function StaffPage() {
 
   const [auth, setAuth] = useState<'checking' | 'ok' | 'need_token' | 'disabled'>('checking');
   const [tokenInput, setTokenInput] = useState('');
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(() => (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview');
   const [stats, setStats] = useState<StaffStats | null>(null);
   const [review, setReview] = useState<ReviewItem[]>([]);
   const [codes, setCodes] = useState<Awaited<ReturnType<typeof staffApi.stationCodes>>['items']>([]);
@@ -100,6 +101,8 @@ export function StaffPage() {
         ))}
       </nav>
       {error && <p className="banner banner-error">{t('staff.loadError', { error })}</p>}
+
+      {tab === 'lab' && <PhotoTest />}
 
       {tab === 'overview' && stats && (
         <>

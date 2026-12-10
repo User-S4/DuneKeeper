@@ -20,9 +20,12 @@ export function drawSimulatedScene(ctx: CanvasRenderingContext2D, w: number, h: 
   const rand = rng(Math.round(heading * 10) + frameNo * 7919);
 
   if (scenario === 'unusable') {
-    ctx.fillStyle = '#0b0b0b';
+    // Sandstorm haze: bright enough to pass the dark-camera check, too washed out to judge.
+    ctx.fillStyle = '#cdb794';
     ctx.fillRect(0, 0, w, h);
-    noise(ctx, w, h, rand, 0.12);
+    ctx.fillStyle = 'rgba(160, 130, 90, 0.25)';
+    ctx.fillRect(0, h * (0.55 + Math.sin((heading / 360) * Math.PI * 2) * 0.03), w, h);
+    noise(ctx, w, h, rand, 0.08);
     label(ctx, w, h, heading);
     return;
   }

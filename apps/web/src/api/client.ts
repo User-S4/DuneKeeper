@@ -1,4 +1,4 @@
-import type { Brand, LngLat, MySummary, PoiView, ProfileSettings, RegionView, VisionProviderId } from '@app/shared';
+import type { Brand, LabAnalyzeInput, LabProviderOption, LabResult, LngLat, MySummary, PoiView, ProfileSettings, RegionView, VisionProviderId } from '@app/shared';
 import { getDeviceId, readLocal } from '../lib/storage';
 
 const BASE = import.meta.env.VITE_API_BASE ?? '';
@@ -13,12 +13,36 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...init.headers },
-  });
-  const body = await res.json().catch(() => ({}));
+/** Thrown when the server could not be reached or did not answer in time; always worth retrying. */
+export class NetworkError extends Error {
+  constructor(readonly code: 'timeout' | 'unreachable' | 'bad_response') {
+    super(code);
+  }
+}
+
+const BASE_TIMEOUT_MS = 20_000;
+/** Extra time per 100 KB of request body, so a campsite scan on a slow link is not cut off. */
+const PER_100KB_MS = 4_000;
+const MAX_TIMEOUT_MS = 180_000;
+
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
+  const size = typeof init.body === 'string' ? init.body.length : 0;
+  const timeout = timeoutMs ?? Math.min(MAX_TIMEOUT_MS, BASE_TIMEOUT_MS + Math.ceil(size / 100_000) * PER_100KB_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(timeout),
+      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...init.headers },
+    });
+  } catch (err) {
+    // Without a timeout a stalled connection would hang forever and block the outbox behind it.
+    throw new NetworkError(err instanceof DOMException && err.name === 'TimeoutError' ? 'timeout' : 'unreachable');
+  }
+  // A proxy, captive portal or tunnel warning page answers with HTML. Never mistake that for success.
+  if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new NetworkError('bad_response');
+  const body = await res.json().catch(() => null);
+  if (body === null) throw new NetworkError('bad_response');
   if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? 'request_failed', body);
   return body as T;
 }
@@ -60,12 +84,17 @@ export const api = {
 
 export const STAFF_TOKEN_KEY = 'staff-token';
 
-function staffRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+function staffRequest<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const token = readLocal(STAFF_TOKEN_KEY);
-  return request<T>(`/api/staff${path}`, { ...init, headers: token ? { authorization: `Bearer ${token}` } : {} });
+  return request<T>(`/api/staff${path}`, { ...init, headers: token ? { authorization: `Bearer ${token}` } : {} }, timeoutMs);
 }
 
+/** A photo test waits on the vision model for every photo, so it gets a generous time limit. */
+const LAB_TIMEOUT_MS = 5 * 60_000;
+
 export const staffApi = {
+  labProviders: () => staffRequest<{ providers: LabProviderOption[] }>('/lab/providers'),
+  labAnalyze: (input: LabAnalyzeInput) => staffRequest<LabResult>('/lab/analyze', { method: 'POST', body: JSON.stringify(input) }, LAB_TIMEOUT_MS),
   authCheck: () => staffRequest<{ ok: boolean; open: boolean }>('/auth-check'),
   stats: (regionId: string) => staffRequest<StaffStats>(`/${encodeURIComponent(regionId)}/stats`),
   review: (regionId: string) => staffRequest<{ items: ReviewItem[] }>(`/${encodeURIComponent(regionId)}/review`),
@@ -104,7 +133,9 @@ export interface ReviewItem {
   reasons: string[];
   location: [number, number] | null;
   result: import('@app/shared').VerificationResult | null;
-  frames: Array<{ idx: number; heading: number | null; src: string }>;
+  /** How the scan went; null for scans from older app versions. */
+  scan: import('@app/shared').ScanMeta | null;
+  frames: Array<{ idx: number; heading: number | null; turnDeg?: number | null; bright?: boolean; src: string }>;
 }
 
 export interface RedeemResult {

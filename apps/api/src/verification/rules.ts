@@ -5,6 +5,7 @@ import {
   type LngLat,
   type ProfileSettings,
   type RegionView,
+  type ScanMeta,
   type VerificationCheck,
 } from '@app/shared';
 
@@ -18,6 +19,9 @@ const MAX_ACCURACY_CREDIT_M = 50;
 export interface RuleFrame {
   capturedAt: string;
   heading: number | null;
+  /** Guided scan only: turn from the start of the sweep, and camera tilt. */
+  turnDeg?: number | null;
+  pitchDeg?: number | null;
   location: LngLat | null;
   accuracy: number | null;
   bytes: number;
@@ -27,7 +31,7 @@ export interface RuleFrame {
 export interface RuleInput {
   profile: ProfileSettings;
   region: RegionView;
-  submission: { startedAt: string; finishedAt: string; receivedAt: string; cameraSource: 'device' | 'simulated' };
+  submission: { startedAt: string; finishedAt: string; receivedAt: string; cameraSource: 'device' | 'simulated'; scan?: ScanMeta | null };
   frames: RuleFrame[];
   checkin: { location: LngLat; checkedInAt: string; accuracy: number | null } | null;
   /** Frames whose hash already appears in an earlier submission. */
@@ -46,10 +50,14 @@ const ms = (iso: string) => new Date(iso).getTime();
 export function evaluateRules(input: RuleInput): VerificationCheck[] {
   const { profile, region, submission, frames, checkin } = input;
   const v = profile.verification;
+  const g = profile.guidedScan;
   const checks: VerificationCheck[] = [];
   const add = (id: string, passed: boolean, onFail: 'reject' | 'review', detail: string) => checks.push({ id, passed, onFail, detail });
+  // A guided scan carries gyroscope turn angles for every frame; otherwise fall back to the compass rules.
+  const guided = submission.scan?.mode === 'guided' && frames.every((f) => typeof f.turnDeg === 'number');
 
-  add('frame_count', frames.length >= v.minFrames, 'reject', `${frames.length} frame(s), need ${v.minFrames}`);
+  const minFrames = guided ? g.minFrames : v.minFrames;
+  add('frame_count', frames.length >= minFrames, 'reject', `${frames.length} frame(s), need ${minFrames}`);
 
   add(
     'camera_source',
@@ -99,7 +107,33 @@ export function evaluateRules(input: RuleInput): VerificationCheck[] {
   }
 
   const headings = frames.map((f) => f.heading).filter((h): h is number => h !== null);
-  if (headings.length < 2) {
+  if (guided) {
+    // Gyroscope turn: the total turn, and no gap between frames bigger than one missing target.
+    const turns = frames.map((f) => f.turnDeg as number);
+    const sweep = submission.scan?.sweepDeg ?? 0;
+    const gap = 360 - headingCoverageDegrees(turns);
+    const maxGap = 2 * g.stepDeg + 2 * g.windowDeg;
+    add(
+      'turn_coverage',
+      sweep >= g.minSweepDeg && gap <= maxGap,
+      'reject',
+      `${Math.round(sweep)}° turned (need ${g.minSweepDeg}°), largest gap ${Math.round(gap)}° (max ${maxGap}°)`,
+    );
+    // The compass is only a cross-check here: it is easily thrown off near vehicles.
+    if (headings.length >= 2) {
+      const coverage = headingCoverageDegrees(headings);
+      add('heading_coverage', coverage >= v.minHeadingCoverageDeg, 'review', `compass ${Math.round(coverage)}° swept, expected ${v.minHeadingCoverageDeg}°`);
+    }
+    // Tilted down enough to see the ground.
+    const pitches = frames.map((f) => f.pitchDeg).filter((p): p is number => typeof p === 'number');
+    if (pitches.length === 0) {
+      add('tilt', false, 'review', 'no tilt data');
+    } else {
+      const limit = g.pitchAmberDeg + 2;
+      const ok = pitches.filter((p) => Math.abs(p - g.targetPitchDeg) <= limit).length;
+      add('tilt', ok >= 0.75 * pitches.length, 'review', `${ok}/${pitches.length} frame(s) within ${limit}° of ${g.targetPitchDeg}°`);
+    }
+  } else if (headings.length < 2) {
     add('heading_coverage', false, 'review', 'device did not report compass headings');
   } else {
     const coverage = headingCoverageDegrees(headings);

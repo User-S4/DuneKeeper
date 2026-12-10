@@ -8,3 +8,5 @@ export * from './profiles';
 export * from './region';
 export * from './vision';
 export * from './activity';
+export * from './lab';
+export * from './scan';

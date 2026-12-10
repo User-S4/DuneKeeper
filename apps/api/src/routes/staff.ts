@@ -2,7 +2,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { RedeemInputSchema, ReviewDecisionSchema, type VerificationResult } from '@app/shared';
+import { LabAnalyzeInputSchema, RedeemInputSchema, ReviewDecisionSchema, type ScanMeta, type VerificationResult } from '@app/shared';
+import { bodyLimit } from 'hono/body-limit';
+import { LabProviders, runLab } from '../verification/lab';
 import { schema } from '../db';
 import type { AppDeps, AppEnv } from '../context';
 import { listPois } from '../regions/pois';
@@ -15,8 +17,9 @@ function safeEqual(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-export function staffRoutes({ config, db, regions }: AppDeps) {
+export function staffRoutes({ config, db, regions, vision }: AppDeps) {
   const app = new Hono<AppEnv>();
+  const labProviders = new LabProviders(config, vision);
 
   const auth = createMiddleware<AppEnv>(async (c, next) => {
     if (!config.staffToken) {
@@ -31,6 +34,29 @@ export function staffRoutes({ config, db, regions }: AppDeps) {
   app.use('*', auth);
 
   app.get('/auth-check', (c) => c.json({ ok: true, open: !config.staffToken }));
+
+  /* --------------------------- photo test --------------------------- */
+  // Staff-only because every call spends real vision-API credit.
+
+  app.get('/lab/providers', (c) => c.json({ providers: labProviders.options() }));
+
+  app.post(
+    '/lab/analyze',
+    bodyLimit({ maxSize: 20 * 1024 * 1024, onError: (c) => c.json({ error: 'payload_too_large' }, 413) }),
+    async (c) => {
+      const input = LabAnalyzeInputSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues.slice(0, 10) }, 400);
+      const providerPromise = labProviders.get(input.data.provider);
+      if (!providerPromise) return c.json({ error: 'provider_unavailable' }, 400);
+      let provider;
+      try {
+        provider = await providerPromise;
+      } catch (err) {
+        return c.json({ error: 'provider_setup_failed', message: err instanceof Error ? err.message : String(err) }, 500);
+      }
+      return c.json(await runLab(provider, input.data.frames, config.profile));
+    },
+  );
 
   /* ----------------------------- stats ----------------------------- */
 
@@ -148,9 +174,10 @@ export function staffRoutes({ config, db, regions }: AppDeps) {
         reasons: JSON.parse(r.reasons) as string[],
         location: r.lng !== null && r.lat !== null ? [r.lng, r.lat] : null,
         result: r.result ? (JSON.parse(r.result) as VerificationResult) : null,
+        scan: r.scan ? (JSON.parse(r.scan) as ScanMeta) : null,
         frames: frames
           .filter((f) => f.submissionId === r.id)
-          .map((f) => ({ idx: f.idx, heading: f.heading, src: `data:${f.mimeType};base64,${f.data.toString('base64')}` })),
+          .map((f) => ({ idx: f.idx, heading: f.heading, turnDeg: f.turnDeg, bright: f.bright ?? false, src: `data:${f.mimeType};base64,${f.data.toString('base64')}` })),
       })),
     });
   });
