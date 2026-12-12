@@ -25,7 +25,7 @@ so results are comparable between campers and over time, and cherry-picking beco
 
 1. Choose what they are facing (**Tent**, **Vehicle** or **Neither**) and tap **Start scan** (this also asks for motion permission on iPhone).
 2. Stand in the middle of the pitch, hold the phone upright and tilt it down until the tilt guide turns green.
-3. Turn slowly on the spot, following the arrow. Each frame taken gives a short vibration and fills a slot in a 12-slot ring.
+3. Turn slowly on the spot, following the arrow. Each frame taken fills a slot in a 12-slot ring, flashes the edge of the camera view and plays a short click. Android phones also vibrate; iPhones on iOS 18 or newer give a light haptic tap (Safari has no vibration support, so this uses a hidden switch control).
 4. The scan ends by itself once the turn passes the starting point again.
 
 On screen, over the camera view:
@@ -46,7 +46,8 @@ Phone main cameras are roughly 69° on the long side of the sensor. In portrait 
 
 ## Measuring the turn
 
-- **Turn angle and speed:** from the gyroscope (`DeviceMotionEvent.rotationRate`), projected onto the gravity direction. This gives the rotation about the vertical axis however the phone is held, and the angle turned so far is the sum of that rotation over time. This is smoother and more reliable than the compass, which jumps around near cars and metal.
+- **Turn angle and speed:** from the phone's orientation reading (`DeviceOrientationEvent` alpha, beta and gamma). The direction the rear camera points is worked out from all three angles, and the changes in that direction are added up. This uses the phone's own sensor fusion (gyroscope-based, not the magnetic compass), so it is smooth and doesn't jump near cars and metal.
+- **Why not the raw gyroscope:** the first iPhone test (December 2026) read two full turns as well under one. Browsers don't agree on which `rotationRate` value belongs to which axis, and a mismatch undercounts the turn when the phone is upright and tilted down. The orientation reading avoids that. Integrating the gyroscope (`rotationRate`, projected onto the up direction) is kept as a fallback for phones that report rotation rates but no orientation angles.
 - **Tilt:** from the gravity vector (accelerometer including gravity).
 - **Compass:** still recorded on each frame as an absolute heading where available. It is used by the server's coverage check, not to drive the guide.
 - **Image check:** a small greyscale copy of each video frame (160 px on the long side) gives brightness, blown-out pixels, a sharpness score (variance of the Laplacian) and how much the picture changed since the last frame. A dark or covered lens restarts the scan. The "picture barely changed while turning" share is **recorded, not enforced** (`stillWhileTurning`), because plain sand can look almost the same from frame to frame; it is a signal for staff and for tuning.
@@ -78,7 +79,7 @@ Tilt bands: **green within 5°** of 25° down, **amber 5–10° off**, **red mor
 
 | Device | Behaviour |
 |---|---|
-| Gyroscope and gravity available | Full guided scan |
+| Orientation angles or gyroscope available | Full guided scan |
 | No gyroscope, compass available | Guided by compass heading. Speed comes from the heading's rate of change, which is noisier, so only the restart limits for speed apply. |
 | Neither | Today's timed capture. The server's existing "no compass headings" check already sends these scans to staff review. |
 | Motion permission refused (iPhone) | Same as "neither", with a message explaining that the scan may need staff review |
@@ -114,11 +115,13 @@ These counts are useful for tuning the bands from real scans, and as a soft sign
 
 - `packages/shared/src/scan.ts`: the settings, the submitted scan summary, and `SweepEngine`, the pure state machine for windows, tiers and recovery. It has no browser code, so every rule is unit tested (`scan.test.ts`).
 - `packages/shared/src/profiles.ts`: `guidedScan` settings per profile (all start from `DEFAULT_GUIDED_SCAN`).
-- `apps/web/src/capture/orientation.ts`: gyroscope turn, tilt and compass watchers, and the iPhone permission request.
+- `apps/web/src/capture/orientation.ts`: turn (orientation-based, gyroscope fallback), tilt and compass watchers, and the iPhone permission request; the heading maths is tested in `orientation.test.ts`.
+- `apps/web/src/capture/feedback.ts`: the capture click, vibration and iPhone haptic tap.
 - `apps/web/src/capture/frameCheck.ts`: sharpness, brightness and movement measurements.
 - `apps/web/src/capture/useCampsiteCapture.ts`: runs the engine on every animation frame, keeps the best image per target and encodes it, and handles the compass and timed fallbacks.
 - `apps/web/src/capture/simulatedUser.ts`: scripted campers for the simulated camera (steady, misses a photo, too fast, tilts up, no motion sensors), tested in `simulatedUser.test.ts`.
 - `apps/web/src/components/ScanGuide.tsx` and `CoverageRing.tsx`: the overlay.
+- `apps/web/src/components/ScanReadout.tsx`: a field-test readout under the camera view (profiles with the debug panel only): measured turn and its source, speed, tilt, photos taken, and why each empty spot was skipped.
 - `apps/api/src/verification/rules.ts`: `turn_coverage`, `tilt` and the guided `frame_count`; tested in `apps/api/src/guided.test.ts`.
 - `apps/api/src/db`: new columns, added automatically to existing databases on start-up.
 - The staff review queue shows how each scan went (mode, turn, time, restarts, recoveries, warnings, start point).
@@ -126,11 +129,11 @@ These counts are useful for tuning the bands from real scans, and as a soft sign
 ## How to check it works
 
 1. **Unit tests** (done) on the engine with synthetic traces: a perfect turn, too fast, a missed window then recovery, reversing, wrong tilt, stalling, a dead sensor, timeout and the sun limit. Recorded traces from real phones should be added after the phone test.
-2. **Phone test** over the tunnel on at least one iPhone and one Android phone: permission flow, how the guide feels, frame timing.
+2. **Phone test** over the tunnel on at least one iPhone and one Android phone: permission flow, how the guide feels, frame timing. On the field profile, use the readout: one full turn on the spot should read about 360°, and the skipped-spot reasons show which limit is being hit.
 3. **Field test:** guided scans at real pitches, labelled, then run through the batch evaluation (each scan's 12 frames in one subfolder) and compared with free-pan scans of the same pitches.
 
 ## Open questions
 
 1. **Small litter:** at 768 px wide, a cigarette butt 3 m away is about 9 px wide. Is that enough, or should guided scans use 1280 px tall frames (about 40% more upload)? Best answered by the field test.
 2. **The numbers:** speed bands, tilt target and the 10-of-12 minimum are starting guesses to confirm after the first field test.
-3. **Gyro sign on real phones:** the turn direction comes from projecting the gyroscope onto the phone's tilt. It is covered by tests with synthetic data only; the first phone test should confirm that turning right counts up on both iPhone and Android.
+3. **Turn measurement on real phones:** the orientation-based turn is tested with synthetic angles only. The next phone test should confirm, using the readout, that one full turn reads about 360° on both iPhone and Android, and that the haptic tap works on iPhone.

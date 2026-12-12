@@ -71,24 +71,67 @@ export function watchPitch(cb: (pitchDeg: number, betaDeg: number, gammaDeg: num
   return () => window.removeEventListener('deviceorientation', on);
 }
 
+/** Where the turn angle comes from: the fused orientation reading, or the raw gyroscope. */
+export type TurnSource = 'orientation' | 'gyro';
+
 /**
- * Integrates the gyroscope into a total turn angle about the vertical axis, whichever way the
- * phone is held: the rotation rate is projected onto the "up" direction worked out from the
- * phone's tilt. Positive = turning right (clockwise seen from above).
+ * Horizontal direction the rear camera points in, in degrees clockwise, from W3C Z-X'-Y''
+ * orientation angles. The zero point is whatever `alpha` is measured from (on iOS, the heading
+ * when sensors started), which is fine for measuring a turn. Null when the camera points almost
+ * straight up or down, where the direction is undefined.
  *
- * `cb` receives the running total and the time of the reading. Returns an unsubscribe function.
+ * The rear camera looks along the device's -z axis; its direction in earth coordinates is minus
+ * the third column of the rotation matrix Rz(alpha)·Rx(beta)·Ry(gamma).
  */
-export function watchTurn(cb: (turnDeg: number, at: number) => void): () => void {
+export function cameraHeading(alphaDeg: number, betaDeg: number, gammaDeg: number): number | null {
+  const a = alphaDeg * RAD;
+  const b = betaDeg * RAD;
+  const g = gammaDeg * RAD;
+  const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
+  const north = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
+  if (Math.hypot(east, north) < 0.2) return null;
+  return ((Math.atan2(east, north) / RAD) % 360 + 360) % 360;
+}
+
+/** Shortest signed difference from heading `from` to heading `to`, in -180..180. */
+export function headingDelta(from: number, to: number): number {
+  return ((((to - from + 540) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Total turn angle about the vertical axis. Positive = turning right (clockwise seen from above).
+ *
+ * Uses the orientation reading when the phone gives one: the direction the camera points is
+ * worked out from all three orientation angles and its changes are added up. This uses the
+ * phone's own sensor fusion and does not depend on how a browser names the gyroscope axes,
+ * which differs between browsers. Phones without orientation angles fall back to integrating the
+ * gyroscope, projected onto the "up" direction.
+ *
+ * `cb` receives the running total, the time of the reading and its source. Returns an
+ * unsubscribe function.
+ */
+export function watchTurn(cb: (turnDeg: number, at: number, source: TurnSource) => void): () => void {
   let beta = 90;
   let gamma = 0;
   let turn = 0;
   let lastAt: number | null = null;
+  let lastHeading: number | null = null;
+  // Once the orientation reading supplies headings, the gyroscope is ignored.
+  let useOrientation = false;
 
   const onOrient = (e: DeviceOrientationEvent) => {
     if (e.beta !== null) beta = e.beta;
     if (e.gamma !== null) gamma = e.gamma;
+    if (e.alpha === null || e.beta === null || e.gamma === null) return;
+    const h = cameraHeading(e.alpha, e.beta, e.gamma);
+    if (h === null) return;
+    useOrientation = true;
+    if (lastHeading !== null) turn += headingDelta(lastHeading, h);
+    lastHeading = h;
+    cb(turn, performance.now(), 'orientation');
   };
   const onMotion = (e: DeviceMotionEvent) => {
+    if (useOrientation) return;
     const r = e.rotationRate;
     if (!r || r.alpha === null || r.beta === null || r.gamma === null) return;
     // Event timestamps rather than `e.interval`, whose unit differs between browsers.
@@ -99,11 +142,11 @@ export function watchTurn(cb: (turnDeg: number, at: number) => void): () => void
     const b = beta * RAD;
     const g = gamma * RAD;
     const up = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)] as const;
-    // rotationRate: alpha about z, beta about x, gamma about y (deg/s).
+    // rotationRate per the spec: alpha about z, beta about x, gamma about y (deg/s).
     const yaw = r.beta * up[0] + r.gamma * up[1] + r.alpha * up[2];
     // Right-hand rotation about "up" is anticlockwise from above (turning left), so flip it.
     turn -= yaw * dt;
-    cb(turn, performance.now());
+    cb(turn, performance.now(), 'gyro');
   };
   window.addEventListener('deviceorientation', onOrient);
   window.addEventListener('devicemotion', onMotion);

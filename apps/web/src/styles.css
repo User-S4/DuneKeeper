@@ -881,6 +881,32 @@ button {
 
 .ring-on {
   stroke: #4ade80;
+  animation: ring-pop 450ms ease-out;
+}
+
+@keyframes ring-pop {
+  0% { stroke-width: 16; stroke: #bbf7d0; }
+  100% { stroke-width: 9; stroke: #4ade80; }
+}
+
+.capture-flash {
+  position: absolute;
+  inset: 0;
+  border: 6px solid #4ade80;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: capture-flash 420ms ease-out;
+}
+
+@keyframes capture-flash {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring-on { animation: none; }
+  .capture-flash { animation-duration: 250ms; }
 }
 
 .ring-missed {
@@ -1397,4 +1423,25 @@ button {
 .lab-litter {
   margin: 4px 0;
   padding-inline-start: 16px;
+}
+
+/* Field-test readout under the camera view (debug profiles only). */
+.scan-readout {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.06);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.scan-readout dt {
+  font-weight: 600;
+}
+
+.scan-readout dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }

@@ -126,6 +126,9 @@ export interface SweepTick {
 }
 
 export type RestartReason = 'too_fast' | 'reversed' | 'tilt' | 'dark' | 'stalled' | 'timeout' | 'sensor_lost';
+
+/** Why the camera image was not taken for a photo spot (shown in the field-test readout). */
+export type SkipReason = 'no_image' | 'landscape' | 'dark' | 'too_fast' | 'tilt' | 'blurry' | 'sun';
 export type SpeedBand = 'slow' | 'ok' | 'fast' | 'too_fast';
 export type TiltBand = 'ok' | 'warn' | 'correct' | 'unknown';
 export type SweepHint =
@@ -174,6 +177,8 @@ export interface SweepStatus {
   brightFrames: number;
   failReason: RestartReason | null;
   stats: { warnings: number; recoveries: number; stillWhileTurning: number | null };
+  /** Per slot: the last reason an image was turned down, while the slot is still empty. */
+  skips: (SkipReason | null)[];
 }
 
 export interface TickResult {
@@ -239,6 +244,7 @@ export class SweepEngine {
   private lastT: number | null = null;
   private rate = 0;
   private filled: boolean[];
+  private skips: (SkipReason | null)[];
   private missed = new Set<number>();
   private everMissed = new Set<number>();
   private candidate: Candidate | null = null;
@@ -261,6 +267,7 @@ export class SweepEngine {
   ) {
     this.slots = slotCount(settings);
     this.filled = new Array<boolean>(this.slots).fill(false);
+    this.skips = new Array<SkipReason | null>(this.slots).fill(null);
   }
 
   get status(): SweepStatus {
@@ -371,16 +378,25 @@ export class SweepEngine {
 
     // Is the current image acceptable for this slot?
     let keep = false;
+    if (slot !== null && !this.filled[slot] && !q) this.skips[slot] = 'no_image';
     if (slot !== null && !this.filled[slot] && q) {
       const sharpOk = this.sharpHistory.length < BLUR_MIN_SAMPLES || q.sharpness >= BLUR_RATIO * median(this.sharpHistory);
       const bright = q.clipped > BRIGHT_CLIPPED;
-      const acceptable =
-        input.portrait &&
-        !dark &&
-        speed !== 'too_fast' &&
-        (tilt === 'ok' || tilt === 'warn' || tilt === 'unknown') &&
-        sharpOk &&
-        (!bright || this.brightFrames < s.maxBrightFrames);
+      const skip: SkipReason | null = !input.portrait
+        ? 'landscape'
+        : dark
+          ? 'dark'
+          : speed === 'too_fast'
+            ? 'too_fast'
+            : tilt === 'correct'
+              ? 'tilt'
+              : !sharpOk
+                ? 'blurry'
+                : bright && this.brightFrames >= s.maxBrightFrames
+                  ? 'sun'
+                  : null;
+      const acceptable = skip === null;
+      if (skip) this.skips[slot] = skip;
       if (acceptable) {
         // Prefer non-bright frames, then the sharpest.
         const score = q.sharpness * (bright ? 0.25 : 1);
@@ -419,6 +435,7 @@ export class SweepEngine {
     this.candidate = null;
     if (this.filled[c.slot]) return [];
     this.filled[c.slot] = true;
+    this.skips[c.slot] = null;
     if (c.bright) this.brightFrames++;
     if (this.missed.delete(c.slot)) this.recoveries++;
     const { score: _score, ...frame } = c;
@@ -500,6 +517,7 @@ export class SweepEngine {
         recoveries: this.recoveries,
         stillWhileTurning: this.turningTicks ? this.stillTicks / this.turningTicks : null,
       },
+      skips: [...this.skips],
     };
   }
 }

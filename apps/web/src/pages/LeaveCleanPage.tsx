@@ -6,6 +6,7 @@ import { paths } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
 import { SIM_CANVAS, SIM_SWEEPS, useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
 import { ScanGuide } from '../components/ScanGuide';
+import { ScanReadout } from '../components/ScanReadout';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
 import { outbox } from '../sync/outbox';
@@ -270,6 +271,10 @@ export function LeaveCleanPage() {
             </div>
           </div>
 
+          {profile.debugPanel && capture.status && (capturing || capture.state === 'failed') && (
+            <ScanReadout status={capture.status} settings={guided} mode={capture.captureMode} source={capture.turnSource} />
+          )}
+
           {capture.state === 'idle' && (
             <>
               <p>{t('clean.scanHint')}</p>
@@ -294,7 +299,7 @@ export function LeaveCleanPage() {
           {capture.state === 'failed' && (
             <>
               <p className="banner banner-error" role="alert">
-                {t(`clean.restart.${capture.failReason ?? 'stalled'}`)}
+                {t(`clean.restart.${capture.failReason ?? 'stalled'}`, { seconds: guided.maxDurationSec })}
               </p>
               {capture.restarts >= 3 && <p className="muted small">{t('clean.restartTips')}</p>}
               <div className="row">

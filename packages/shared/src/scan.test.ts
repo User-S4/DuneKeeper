@@ -179,4 +179,23 @@ describe('guided sweep', () => {
     const { status } = run([{ sec: 1, pitch: null }, { sec: 20, rate: 25, pitch: null }]);
     expect(status.phase).toBe('complete');
   });
+  it('records why a photo spot was skipped, and clears it once the spot is filled', () => {
+    const d = driver();
+    // Aim, turn to just before spot 2 (30°), then pass it tilted too far up (but not long enough to restart).
+    let r = run([{ sec: 1 }, { sec: 0.8, rate: 25 }, { sec: 0.9, rate: 25, pitch: -10 }], d);
+    expect(r.status.missed).toContain(1);
+    expect(r.status.skips[1]).toBe('tilt');
+    expect(r.status.skips[0]).toBeNull();
+    // Go back to fetch it with the phone held right: the reason is cleared.
+    r = run([{ sec: 0.7, rate: -25 }, { sec: 0.7, rate: 25 }], d);
+    expect(r.status.filled[1]).toBe(true);
+    expect(r.status.skips[1]).toBeNull();
+  });
+
+  it('marks a spot passed with a blurry image as blurry', () => {
+    const blurAt = (turn: number) => ({ ...GOOD, sharpness: turn > 50 && turn < 70 ? 10 : 100 });
+    const { status } = run([{ sec: 1, quality: blurAt }, { sec: 3.2, rate: 25, quality: blurAt }]);
+    expect(status.missed).toContain(2);
+    expect(status.skips[2]).toBe('blurry');
+  });
 });

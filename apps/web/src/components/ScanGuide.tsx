@@ -9,6 +9,7 @@ import { CoverageRing } from './CoverageRing';
 export function ScanGuide({ status, settings, compassOnly }: { status: SweepStatus; settings: GuidedScanSettings; compassOnly: boolean }) {
   const { t } = useTranslation();
   const sweeping = status.phase === 'sweep';
+  const done = status.filled.filter(Boolean).length;
 
   // Speed gauge spans 0 … 1.4 × the red limit.
   const gaugeMax = settings.rateAmberMax * 1.4;
@@ -23,6 +24,8 @@ export function ScanGuide({ status, settings, compassOnly }: { status: SweepStat
 
   return (
     <div className="guide" dir="ltr">
+      {/* Re-mounted for every captured spot, so the flash plays once per photo. */}
+      {done > 0 && <span key={done} className="capture-flash" aria-hidden="true" />}
       {sweeping && (
         <div className={`guide-arrow ${status.arrow === 'back' ? 'back' : ''} speed-${status.speed}`} aria-hidden="true">
           <svg viewBox="0 0 120 60" width="120" height="60">

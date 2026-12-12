@@ -15,8 +15,9 @@ import {
 } from '@app/shared';
 import type { Fix } from '../location/sources';
 import { KEYFRAME_MAX_EDGE, encodeDrawable, openRearCamera, stopStream, cameraErrorCode, type CameraError } from './camera';
+import { feedbackCapture, feedbackComplete, feedbackFail, primeFeedback } from './feedback';
 import { FrameChecker } from './frameCheck';
-import { isPortrait, requestSensorPermissions, watchHeading, watchPitch, watchTurn } from './orientation';
+import { isPortrait, requestSensorPermissions, watchHeading, watchPitch, watchTurn, type TurnSource } from './orientation';
 import { drawSimulatedScene } from './simulatedScene';
 import { SIM_SWEEPS, simulatedUser, type SimSweep } from './simulatedUser';
 
@@ -81,6 +82,7 @@ export function useCampsiteCapture({ mode, fixRef, settings = DEFAULT_GUIDED_SCA
   const maxSweepRef = useRef(0);
   const headingRef = useRef<number | null>(null);
   const headingsRef = useRef<number[]>([]);
+  const turnSourceRef = useRef<TurnSource | null>(null);
   // A run id, so callbacks from an abandoned attempt never touch a newer one.
   const runRef = useRef(0);
 
@@ -129,12 +131,15 @@ export function useCampsiteCapture({ mode, fixRef, settings = DEFAULT_GUIDED_SCA
   }, [teardown]);
 
   const start = useCallback(async () => {
+    // Synchronous, before any await: browsers only allow sound straight after a tap.
+    primeFeedback();
     teardown();
     const run = runRef.current;
     const alive = () => runRef.current === run;
     framesRef.current = [];
     headingsRef.current = [];
     headingRef.current = null;
+    turnSourceRef.current = null;
     statusRef.current = null;
     maxSweepRef.current = 0;
     setFrames([]);
@@ -172,12 +177,13 @@ export function useCampsiteCapture({ mode, fixRef, settings = DEFAULT_GUIDED_SCA
         const video = videoRef.current!;
         video.srcObject = stream;
         await video.play().catch(() => {});
-        if (perms.motion) {
+        if (perms.motion || perms.orientation) {
           cleanupRef.current.push(
-            watchTurn((deg, at) => {
+            watchTurn((deg, at, src) => {
               turn.deg = deg;
               turn.at = at;
               turn.seen = true;
+              turnSourceRef.current = src;
             }),
           );
         }
@@ -292,15 +298,16 @@ export function useCampsiteCapture({ mode, fixRef, settings = DEFAULT_GUIDED_SCA
               });
             }),
           );
-          navigator.vibrate?.(30);
+          feedbackCapture();
         } else if (ev.type === 'restart') {
           setFailReason(ev.reason);
           setRestarts((n) => n + 1);
-          navigator.vibrate?.([80, 60, 80]);
+          feedbackFail();
           teardown();
           setState('failed');
         } else if (ev.type === 'complete') {
           cancelAnimationFrame(raf);
+          feedbackComplete();
           maxSweepRef.current = res.status.progressDeg;
           const doneAt = new Date().toISOString();
           void encodeChain.then(() => {
@@ -364,5 +371,7 @@ export function useCampsiteCapture({ mode, fixRef, settings = DEFAULT_GUIDED_SCA
     [captureMode, startedAt, finishedAt, restarts],
   );
 
-  return { state, error, frames, status, captureMode, failReason, restarts, startedAt, finishedAt, videoRef, canvasRef, start, finish, reset, scanMeta };
+  // Read on every render; the capture loop re-renders each frame while scanning.
+  const turnSource = turnSourceRef.current;
+  return { state, error, frames, status, captureMode, turnSource, failReason, restarts, startedAt, finishedAt, videoRef, canvasRef, start, finish, reset, scanMeta };
 }
