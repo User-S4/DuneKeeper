@@ -10,3 +10,4 @@ export * from './vision';
 export * from './activity';
 export * from './lab';
 export * from './scan';
+export * from './dev';

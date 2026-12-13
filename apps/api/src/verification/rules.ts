@@ -31,6 +31,8 @@ export interface RuleFrame {
 
 export interface RuleInput {
   profile: ProfileSettings;
+  /** Dev mode can switch off the location checks (testing away from the site). Default on. */
+  locationChecks?: boolean;
   region: RegionView;
   submission: { startedAt: string; finishedAt: string; receivedAt: string; cameraSource: 'device' | 'simulated'; scan?: ScanMeta | null };
   frames: RuleFrame[];
@@ -91,27 +93,32 @@ export function evaluateRules(input: RuleInput): VerificationCheck[] {
   }
 
   const located = frames.filter((f): f is RuleFrame & { location: LngLat } => f.location !== null);
-  add('inside_region', located.every((f) => pointInArea(f.location, region.boundary)), 'reject', 'frame locations vs region boundary');
+  if (input.locationChecks === false) {
+    add('inside_region', true, 'reject', 'skipped (dev mode: location checks off)');
+    if (checkin) add('campsite_geofence', true, 'review', 'skipped (dev mode: location checks off)');
+  } else {
+    add('inside_region', located.every((f) => pointInArea(f.location, region.boundary)), 'reject', 'frame locations vs region boundary');
 
-  if (checkin) {
-    if (located.length === 0) {
-      add('campsite_geofence', false, 'review', 'no frame carried a location');
-    } else {
-      // Both positions can be off: credit the check-in's accuracy as well as each frame's.
-      const checkinCredit = Math.min(checkin.accuracy ?? 0, MAX_ACCURACY_CREDIT_M);
-      const outside = located.filter((f) => {
-        const allowance = region.rules.campsiteGeofenceMeters + Math.min(f.accuracy ?? 0, MAX_ACCURACY_CREDIT_M) + checkinCredit;
-        return haversineMeters(f.location, checkin.location) > allowance;
-      }).length;
-      // With an imprecise fix (typically indoors) a distance can't be trusted: a person decides, rather than a rejection.
-      const accuracies = located.map((f) => f.accuracy ?? 0).sort((x, y) => x - y);
-      const medianFrameAccuracy = accuracies[Math.floor(accuracies.length / 2)] ?? 0;
-      const imprecise = (checkin.accuracy ?? 0) > GOOD_FIX_ACCURACY_M || medianFrameAccuracy > GOOD_FIX_ACCURACY_M;
-      const detail =
-        `${outside}/${located.length} frame(s) beyond ${region.rules.campsiteGeofenceMeters} m of check-in` +
-        (imprecise ? ` (imprecise GPS: check-in ±${Math.round(checkin.accuracy ?? 0)} m, frames ±${Math.round(medianFrameAccuracy)} m)` : '');
-      if (outside * 2 > located.length && !imprecise) add('campsite_geofence', false, 'reject', detail);
-      else add('campsite_geofence', outside === 0, 'review', detail);
+    if (checkin) {
+      if (located.length === 0) {
+        add('campsite_geofence', false, 'review', 'no frame carried a location');
+      } else {
+        // Both positions can be off: credit the check-in's accuracy as well as each frame's.
+        const checkinCredit = Math.min(checkin.accuracy ?? 0, MAX_ACCURACY_CREDIT_M);
+        const outside = located.filter((f) => {
+          const allowance = region.rules.campsiteGeofenceMeters + Math.min(f.accuracy ?? 0, MAX_ACCURACY_CREDIT_M) + checkinCredit;
+          return haversineMeters(f.location, checkin.location) > allowance;
+        }).length;
+        // With an imprecise fix (typically indoors) a distance can't be trusted: a person decides, rather than a rejection.
+        const accuracies = located.map((f) => f.accuracy ?? 0).sort((x, y) => x - y);
+        const medianFrameAccuracy = accuracies[Math.floor(accuracies.length / 2)] ?? 0;
+        const imprecise = (checkin.accuracy ?? 0) > GOOD_FIX_ACCURACY_M || medianFrameAccuracy > GOOD_FIX_ACCURACY_M;
+        const detail =
+          `${outside}/${located.length} frame(s) beyond ${region.rules.campsiteGeofenceMeters} m of check-in` +
+          (imprecise ? ` (imprecise GPS: check-in ±${Math.round(checkin.accuracy ?? 0)} m, frames ±${Math.round(medianFrameAccuracy)} m)` : '');
+        if (outside * 2 > located.length && !imprecise) add('campsite_geofence', false, 'reject', detail);
+        else add('campsite_geofence', outside === 0, 'review', detail);
+      }
     }
   }
 

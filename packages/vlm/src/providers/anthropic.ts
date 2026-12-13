@@ -35,7 +35,7 @@ export class AnthropicVisionProvider implements VisionProvider {
         // Server-side fallback re-runs the request on another model if this one declines.
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        system: FRAME_ANALYSIS_INSTRUCTIONS,
+        system: frame.instructions ?? FRAME_ANALYSIS_INSTRUCTIONS,
         output_config: { effort: this.effort, format: betaZodOutputFormat(WireFrameSchema) },
         messages: [
           {

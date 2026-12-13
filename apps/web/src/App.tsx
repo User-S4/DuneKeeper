@@ -4,6 +4,8 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { BRAND } from '@app/shared';
 import { useActivity } from './activity/ActivityContext';
 import { LANGUAGES } from './i18n';
+import { useDevSettings } from './dev/settings';
+import { ModePicker } from './pages/DevPage';
 import { useRuntime } from './profile/RuntimeContext';
 import { outbox } from './sync/outbox';
 
@@ -29,7 +31,11 @@ export function AppLayout() {
   const online = useOnline();
   const nextLang = LANGUAGES.find((l) => l.code !== i18n.language) ?? LANGUAGES[0];
   // The staff dashboard uses the full screen; the visitor app sits in a phone frame on large screens.
-  const wide = useLocation().pathname.startsWith('/staff');
+  const path = useLocation().pathname;
+  const wide = path.startsWith('/staff');
+  const mode = useDevSettings()?.mode;
+  // On a test server, the first visit starts at the mode picker (the staff dashboard stays reachable).
+  const mustPick = !!config?.devAllowed && !mode && !wide;
 
   return (
     <div className={wide ? 'app app-wide' : 'app'}>
@@ -38,7 +44,12 @@ export function AppLayout() {
           <img src="/icon.svg" alt="" width={28} height={28} />
           <span className="brand">{BRAND.name}</span>
         </Link>
-        {config && config.profile.id !== 'production' && (
+        {config?.devAllowed && mode && (
+          <Link to={mode === 'dev' ? '/dev' : '/mode'} className={`badge ${mode === 'dev' ? 'badge-field' : 'badge-preview'}`}>
+            {t(mode === 'dev' ? 'dev.badgeDev' : 'dev.badgePreview')}
+          </Link>
+        )}
+        {config && !config.devAllowed && config.profile.id !== 'production' && (
           <span className={`badge badge-${config.profile.id}`}>{t(`profile.${config.profile.id}`)}</span>
         )}
         {!online && <span className="badge badge-offline">{t('status.offline')}</span>}
@@ -59,7 +70,7 @@ export function AppLayout() {
       )}
 
       <main className="content">
-        <Outlet />
+        {mustPick ? <ModePicker /> : <Outlet />}
       </main>
 
       <div className="toasts" aria-live="polite">

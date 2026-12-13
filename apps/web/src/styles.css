@@ -1486,3 +1486,155 @@ button {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* ------------------------------------------------------------------ */
+/* Mode picker and dev settings                                        */
+/* ------------------------------------------------------------------ */
+
+.badge-preview {
+  background: var(--muted);
+}
+
+a.badge {
+  text-decoration: none;
+}
+
+.mode-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: start;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font: inherit;
+}
+
+.mode-option span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.mode-option.current {
+  border: 2px solid var(--accent);
+}
+
+.dev-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--border);
+}
+
+.dev-row:last-child {
+  border-block-end: none;
+}
+
+.dev-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dev-row select,
+.dev-number,
+.dev-page textarea {
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  max-width: 60%;
+}
+
+.dev-number {
+  width: 9.5em;
+}
+
+.dev-page textarea {
+  max-width: none;
+  width: 100%;
+  resize: vertical;
+}
+
+.dev-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.dev-instructions pre {
+  white-space: pre-wrap;
+  font-size: 0.78rem;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--surface-2);
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.switch {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.blur-test {
+  margin-block-start: 10px;
+}
+
+.blur-preview {
+  display: block;
+  width: 100%;
+  margin-block-start: 8px;
+  border-radius: 8px;
+}
+
+/* Page title with a round back button */
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 12px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.icon-btn:active {
+  transform: scale(0.96);
+}
+
+/* The arrow points the way back: right in Arabic. */
+[dir='rtl'] .back-btn svg {
+  transform: scaleX(-1);
+}

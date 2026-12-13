@@ -11,6 +11,7 @@ import {
   type RefillRejectReason,
   type RewardClaim,
   type SubmissionSummary,
+  locationChecksOn,
 } from '@app/shared';
 import { changes, schema, type Db } from '../db';
 import { requireDevice, type AppDeps, type AppEnv } from '../context';
@@ -65,9 +66,8 @@ export async function latestCheckin(db: Db, regionId: string, deviceId: string) 
     .get();
 }
 
-export function activityRoutes({ config, db, regions }: AppDeps) {
+export function activityRoutes({ db, regions }: AppDeps) {
   const app = new Hono<AppEnv>();
-  const { profile } = config;
 
   const device = requireDevice(regions);
 
@@ -93,8 +93,8 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
 
     if (!station) reason = 'unknown_station';
     else if (scannedMs > Date.now() + 5 * 60_000) reason = 'in_future';
-    else if (Date.now() - scannedMs > profile.verification.maxSyncDelayHours * 3_600_000) reason = 'too_old';
-    else if (profile.location !== 'simulated') {
+    else if (Date.now() - scannedMs > c.get('profile').verification.maxSyncDelayHours * 3_600_000) reason = 'too_old';
+    else if (c.get('profile').location !== 'simulated' && locationChecksOn(c.get('dev'))) {
       if (!r.location) reason = 'location_required';
       else {
         const allowance = region.rules.refillGeofenceMeters + Math.min(r.accuracy ?? 0, MAX_ACCURACY_CREDIT_M);
@@ -257,7 +257,7 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
       checkin: ci ? { clientId: ci.clientId, location: [ci.lng, ci.lat], checkedInAt: ci.checkedInAt } : null,
       submissions,
       refills: refillRows.map((r) => ({ clientId: r.clientId, poiId: r.poiId ?? '', scannedAt: r.scannedAt })),
-      rewardsAreReal: profile.rewardsAreReal,
+      rewardsAreReal: c.get('profile').rewardsAreReal,
     };
     return c.json(summary);
   });
@@ -295,7 +295,7 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
         costCampsites: reward.cost.cleanCampsites,
         claimedAt: new Date().toISOString(),
         redeemedAt: null,
-        test: !profile.rewardsAreReal,
+        test: !c.get('profile').rewardsAreReal,
       };
       await db.insert(schema.claims).values(claim).run();
       return { claim, duplicate: false };

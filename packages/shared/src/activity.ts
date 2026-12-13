@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SIM_SCENARIOS, type FrameAnalysis, type LitterCategory } from './vision';
 import { ScanMetaSchema } from './scan';
+import { DevSettingsSchema } from './dev';
 import type { LocalizedText, Reward } from './region';
 
 const LngLatSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
@@ -85,6 +86,8 @@ export const CampsiteSubmissionInputSchema = z.object({
   frames: z.array(SubmissionFrameSchema).min(1).max(MAX_FRAMES),
   /** How the scan was guided and how it went. Missing on scans queued by older app versions. */
   scan: ScanMetaSchema.optional(),
+  /** Test servers only: the dev-mode settings the scan was taken with. */
+  dev: DevSettingsSchema.optional(),
 });
 export type CampsiteSubmissionInput = z.infer<typeof CampsiteSubmissionInputSchema>;
 

@@ -1,4 +1,5 @@
-import type { Brand, LabAnalyzeInput, LabProviderOption, LabResult, LngLat, MySummary, PoiView, ProfileSettings, RegionView, VisionProviderId } from '@app/shared';
+import { DEV_SETTINGS_HEADER, encodeDevSettings, type Brand, type DevOptions, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type RegionView, type VisionProviderId } from '@app/shared';
+import { devSettings } from '../dev/settings';
 import { getDeviceId, readLocal } from '../lib/storage';
 
 const BASE = import.meta.env.VITE_API_BASE ?? '';
@@ -25,6 +26,12 @@ const BASE_TIMEOUT_MS = 20_000;
 const PER_100KB_MS = 4_000;
 const MAX_TIMEOUT_MS = 180_000;
 
+/** Dev mode settings travel with every request; a production server ignores them. */
+function devHeader(): Record<string, string> {
+  const s = devSettings.get();
+  return s ? { [DEV_SETTINGS_HEADER]: encodeDevSettings(s) } : {};
+}
+
 async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const size = typeof init.body === 'string' ? init.body.length : 0;
   const timeout = timeoutMs ?? Math.min(MAX_TIMEOUT_MS, BASE_TIMEOUT_MS + Math.ceil(size / 100_000) * PER_100KB_MS);
@@ -33,7 +40,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: numb
     res = await fetch(`${BASE}${path}`, {
       ...init,
       signal: AbortSignal.timeout(timeout),
-      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...init.headers },
+      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...devHeader(), ...init.headers },
     });
   } catch (err) {
     // Without a timeout a stalled connection would hang forever and block the outbox behind it.
@@ -52,7 +59,12 @@ export const apiPost = <T>(path: string, body: unknown) => request<T>(path, { me
 
 export interface RuntimeConfig {
   brand: Brand;
+  /** The profile in effect: the server's, adjusted by this phone's dev mode settings. */
   profile: ProfileSettings;
+  /** The server's own profile. */
+  serverProfile: ProfileSettings;
+  /** The server accepts dev mode (any profile but production). */
+  devAllowed: boolean;
   vision: { provider: VisionProviderId; model: string };
 }
 
@@ -72,7 +84,8 @@ export const paths = {
 };
 
 export const api = {
-  config: () => request<RuntimeConfig>('/api/config'),
+  config: () => request<Omit<RuntimeConfig, 'serverProfile'>>('/api/config'),
+  devOptions: () => request<DevOptions>('/api/dev/options'),
   resolveRegion: (pt: LngLat | null) => request<RegionResolution>(pt ? `/api/regions/resolve?lat=${pt[1]}&lng=${pt[0]}` : '/api/regions/resolve'),
   pois: (regionId: string) => request<{ pois: PoiView[] }>(`${r(regionId)}/pois`),
   me: (regionId: string) => request<MySummary>(`${r(regionId)}/me`),

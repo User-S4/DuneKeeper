@@ -82,6 +82,8 @@ const OPEN = new Set(['queued', 'processing']);
  */
 async function uploadScan(item: OutboxItem, onProgress: (done: number, total: number) => void): Promise<SubmissionStartResponse> {
   const { frames, ...rest } = item.body as CampsiteSubmissionInput;
+  // Dev mode can switch the blur off (e.g. to check what the AI sees); it is on otherwise.
+  const blur = rest.dev?.mode !== 'dev' || rest.dev.blurPeople !== false;
   const start = await apiPost<SubmissionStartResponse>(item.path, { ...rest, frames: frames.map(({ imageBase64: _image, ...meta }) => meta) });
   // Already decided, e.g. rejected on the details alone: no photos to send.
   if (!OPEN.has(start.status)) return start;
@@ -91,7 +93,7 @@ async function uploadScan(item: OutboxItem, onProgress: (done: number, total: nu
     if (have.has(i)) continue;
     // Faces are blurred here, just before the photo leaves the phone (there is signal at this point,
     // so the blur runtime can load if it was not cached yet).
-    const blurred = await blurPeople(frame.imageBase64, frame.mimeType);
+    const blurred = blur ? await blurPeople(frame.imageBase64, frame.mimeType) : { base64: frame.imageBase64, regions: null };
     const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, {
       ...frame,
       imageBase64: blurred.base64,

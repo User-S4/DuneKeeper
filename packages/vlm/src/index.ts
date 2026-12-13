@@ -3,7 +3,7 @@ import { MockVisionProvider } from './providers/mock';
 import type { VisionProvider } from './types';
 
 export * from './types';
-export { FRAME_ANALYSIS_INSTRUCTIONS } from './prompt';
+export { FRAME_ANALYSIS_INSTRUCTIONS, frameInstructions } from './prompt';
 export { MockVisionProvider } from './providers/mock';
 export { FallbackVisionProvider } from './fallback';
 

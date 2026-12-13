@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { PROFILES, type ProfileId, type ProfileSettings, type SimScenario } from '@app/shared';
 import { MockVisionProvider, type VisionProvider } from '@app/vlm';
 import { createApp } from './app';
+import { VisionPool } from './vision-setup';
 import type { AppConfig } from './config';
 import { openDb } from './db/node';
 import { REPO_ROOT } from './node-env';
@@ -55,11 +56,13 @@ export function makeTestApp(
   loadRegionDirs(regions, config.regionDirs, REPO_ROOT);
   const db = openDb(':memory:');
   const vision = opts.vision ?? new MockVisionProvider({ latencyMs: 0, honourHints: profileId === 'sim' });
-  const deps = { config, db, regions, vision };
+  const pool = new VisionPool(config, vision);
+  const deps = { config, db, regions, vision, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s) };
   // Background work (photo analysis) is tracked so tests can wait for it.
   const pending = new Set<Promise<unknown>>();
   const app = createApp({
     ...deps,
+    pool,
     defer: (_c, task) => {
       const p = task.catch(() => {}).finally(() => pending.delete(p));
       pending.add(p);

@@ -7,6 +7,8 @@ export interface FrameInput {
   mimeType: 'image/jpeg' | 'image/webp' | 'image/png';
   /** Only honoured by the mock provider, and only when the profile allows simulated input. */
   simScenario?: SimScenario;
+  /** Replaces the standard instructions (dev mode: another scene, or extra text). */
+  instructions?: string;
 }
 
 export interface AnalyzeOptions {

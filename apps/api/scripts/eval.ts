@@ -2,6 +2,9 @@
  * Batch evaluation: run a folder of labelled photos through a vision provider and score the outcomes.
  *
  *   npm run eval -- [--dir eval-data] [--provider anthropic] [--model <id>] [--limit 20] [--out data/eval]
+ *                   [--scene desert|outdoor|any] [--rpm 12]
+ *
+ * --scene uses dev mode's wider ground settings; --rpm caps model calls per minute (free tiers).
  *
  * Dataset layout (folder names are the expected outcome):
  *   eval-data/
@@ -15,8 +18,8 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { extname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
-import { EVAL_LABELS, LAB_MAX_FRAMES, VISION_PROVIDER_IDS, isEvalLabel, type EvalLabel, type LabFrame, type VisionProviderId } from '@app/shared';
-import { createVisionProvider } from '@app/vlm';
+import { EVAL_LABELS, LAB_MAX_FRAMES, SCENE_MODES, VISION_PROVIDER_IDS, isEvalLabel, type EvalLabel, type LabFrame, type SceneMode, type VisionProviderId } from '@app/shared';
+import { createVisionProvider, frameInstructions, type VisionProvider } from '@app/vlm';
 import { loadConfig } from '../src/config';
 import { REPO_ROOT } from '../src/node-env';
 import { actualLabel, renderReport, scoreEval, type EvalCase } from '../src/eval/score';
@@ -35,6 +38,8 @@ const { values: args } = parseArgs({
     model: { type: 'string' },
     limit: { type: 'string' },
     out: { type: 'string', default: 'data/eval' },
+    scene: { type: 'string', default: 'desert' },
+    rpm: { type: 'string' },
   },
 });
 
@@ -111,13 +116,34 @@ async function main() {
     console.error(`[eval] no API key for ${providerId} in .env.`);
     process.exit(1);
   }
-  const vision = await createVisionProvider({
+  if (!(SCENE_MODES as readonly string[]).includes(args.scene!)) {
+    console.error(`[eval] unknown scene "${args.scene}". Use one of ${SCENE_MODES.join(', ')}.`);
+    process.exit(1);
+  }
+  const baseVision = await createVisionProvider({
     provider: providerId,
     model: args.model ?? (providerId === 'mock' ? undefined : (config.vision.models[providerId] ?? (providerId === config.vision.provider ? config.vision.model : undefined))),
     effort: config.vision.effort,
     apiKeys: config.vision.apiKeys,
     mock: { honourHints: false },
   });
+  // Same instructions the app sends for this scene; calls spaced out when --rpm is set.
+  const scene = args.scene as SceneMode;
+  const instructions = scene === 'desert' ? undefined : frameInstructions(scene);
+  const gapMs = args.rpm ? 60_000 / Number(args.rpm) : 0;
+  let nextSlot = 0;
+  const vision: VisionProvider = {
+    id: baseVision.id,
+    model: baseVision.model,
+    async analyzeFrame(frame, opts) {
+      if (gapMs) {
+        const wait = Math.max(0, nextSlot - Date.now());
+        nextSlot = Math.max(nextSlot, Date.now()) + gapMs;
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+      }
+      return baseVision.analyzeFrame({ ...frame, instructions }, opts);
+    },
+  };
 
   let specs = findCases(root);
   if (args.limit) specs = specs.slice(0, Number(args.limit));
@@ -128,7 +154,7 @@ async function main() {
   if (vision.id === 'mock') console.warn('[eval] the mock provider ignores photo content; use --provider to evaluate a real model.');
 
   const startedAt = new Date().toISOString();
-  console.log(`[eval] ${specs.length} case(s) with ${vision.id}/${vision.model}`);
+  console.log(`[eval] ${specs.length} case(s) with ${vision.id}/${vision.model}, scene ${scene}`);
 
   let done = 0;
   const cases: EvalCase[] = await mapLimit(specs, CASE_CONCURRENCY, async (spec) => {

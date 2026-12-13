@@ -1,7 +1,21 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import type { FrameAnalysis, FrameResult, ScanMeta, SimScenario, SubmissionFrame, VerificationCheck, VerificationResult } from '@app/shared';
-import { VisionOutputError, type FrameInput, type VisionProvider } from '@app/vlm';
+import {
+  DevSettingsSchema,
+  devAllowed,
+  effectiveProfile,
+  locationChecksOn,
+  sceneOf,
+  type DevSettings,
+  type FrameAnalysis,
+  type FrameResult,
+  type ScanMeta,
+  type SimScenario,
+  type SubmissionFrame,
+  type VerificationCheck,
+  type VerificationResult,
+} from '@app/shared';
+import { VisionOutputError, frameInstructions, type FrameInput, type VisionProvider } from '@app/vlm';
 import type { AppConfig } from '../config';
 import { atomic, changes, schema, type Db } from '../db';
 import type { RegionRegistry } from '../regions/registry';
@@ -24,6 +38,32 @@ export interface PipelineDeps {
   db: Db;
   regions: RegionRegistry;
   vision: VisionProvider;
+  /** Dev mode: the provider for a scan's chosen models. Without it every scan uses `vision`. */
+  visionFor?: (s: DevSettings | null) => Promise<VisionProvider>;
+}
+
+type SubmissionRow = typeof schema.submissions.$inferSelect;
+
+/** The dev settings a scan was taken with (always none on a production server). */
+export function scanSettings(deps: PipelineDeps, sub: Pick<SubmissionRow, 'devSettings'>): DevSettings | null {
+  if (!sub.devSettings || !devAllowed(deps.config.profile)) return null;
+  try {
+    const parsed = DevSettingsSchema.safeParse(JSON.parse(sub.devSettings));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function visionForScan(deps: PipelineDeps, s: DevSettings | null): Promise<VisionProvider> {
+  return deps.visionFor ? deps.visionFor(s) : Promise.resolve(deps.vision);
+}
+
+/** Instructions for a scan: the standard ones unless dev mode changed the scene or added text. */
+function instructionsFor(s: DevSettings | null): string | undefined {
+  const scene = sceneOf(s);
+  const extra = s?.mode === 'dev' ? s.extraInstructions?.trim() : undefined;
+  return scene === 'desert' && !extra ? undefined : frameInstructions(scene, extra);
 }
 
 /* ------------------------------------------------------------------ */
@@ -126,7 +166,10 @@ export async function storeFrame(db: Db, submissionId: string, deviceId: string,
  * sweep to retry; after MAX_FRAME_ATTEMPTS it is given up on (counted as unusable).
  */
 export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: string, idx: number): Promise<void> {
-  const { db, vision, config } = deps;
+  const { db } = deps;
+  const sub = await db.select({ devSettings: schema.submissions.devSettings }).from(schema.submissions).where(eq(schema.submissions.id, submissionId)).get();
+  const settings = sub ? scanSettings(deps, sub) : null;
+  const profile = effectiveProfile(deps.config.profile, settings);
   const frame = await db
     .select()
     .from(schema.submissionFrames)
@@ -138,10 +181,12 @@ export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: strin
   const attempts = frame.attempts + 1;
   const where = and(eq(schema.submissionFrames.submissionId, submissionId), eq(schema.submissionFrames.idx, idx));
   try {
+    const vision = await visionForScan(deps, settings);
     const analysis: FrameAnalysis = await analyzeWithRetry(vision, {
       imageBase64: Buffer.from(frame.data).toString('base64'),
       mimeType: frame.mimeType as FrameInput['mimeType'],
-      simScenario: config.profile.id === 'sim' ? ((frame.simScenario ?? undefined) as SimScenario | undefined) : undefined,
+      simScenario: profile.camera === 'simulated' ? ((frame.simScenario ?? undefined) as SimScenario | undefined) : undefined,
+      instructions: instructionsFor(settings),
     });
     await db
       .update(schema.submissionFrames)
@@ -168,11 +213,12 @@ export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: strin
  * Safe to call repeatedly and concurrently: only the first call to finish records a result.
  */
 export async function finalizeSubmission(deps: PipelineDeps, submissionId: string): Promise<VerificationResult | null> {
-  const { config, db, regions, vision } = deps;
-  const { profile } = config;
+  const { config, db, regions } = deps;
 
   const sub = await db.select().from(schema.submissions).where(eq(schema.submissions.id, submissionId)).get();
   if (!sub || (sub.status !== 'queued' && sub.status !== 'processing')) return null;
+  const settings = scanSettings(deps, sub);
+  const profile = effectiveProfile(config.profile, settings);
 
   const frames = await db
     .select({
@@ -203,6 +249,7 @@ export async function finalizeSubmission(deps: PipelineDeps, submissionId: strin
   }
 
   const region = regions.view(sub.regionId);
+  const vision = await visionForScan(deps, settings);
   const base = { visionProvider: vision.id, visionModel: vision.model };
   if (!region) {
     return persist(deps, submissionId, { ...base, status: 'rejected', rating: null, reasons: ['region_unavailable'], checks: [], frames: [], litter: [], usableFrames: 0, agreement: null });
@@ -249,9 +296,6 @@ export async function finalizeSubmission(deps: PipelineDeps, submissionId: strin
   return persist(deps, submissionId, { ...base, ...decision, checks, frames: frameResults });
 }
 
-
-type SubmissionRow = typeof schema.submissions.$inferSelect;
-
 /** Evaluate every rule for a scan. Frame hashes that are empty are not checked for re-use. */
 async function ruleChecks(deps: PipelineDeps, sub: SubmissionRow, frames: RuleFrame[]): Promise<VerificationCheck[]> {
   const { db, regions, config } = deps;
@@ -288,8 +332,10 @@ async function ruleChecks(deps: PipelineDeps, sub: SubmissionRow, frames: RuleFr
         .get()
     )?.n ?? 0;
 
+  const settings = scanSettings(deps, sub);
   return evaluateRules({
-    profile: config.profile,
+    profile: effectiveProfile(config.profile, settings),
+    locationChecks: locationChecksOn(settings),
     region,
     submission: {
       startedAt: sub.startedAt,
@@ -314,9 +360,10 @@ const IMAGE_RULES = new Set(['frame_size', 'unique_frames', 'not_reused']);
  * Returns the result when rejected, otherwise null.
  */
 export async function precheckSubmission(deps: PipelineDeps, submissionId: string, frames: Array<Omit<SubmissionFrame, 'imageBase64'>>): Promise<VerificationResult | null> {
-  const { db, regions, vision } = deps;
+  const { db, regions } = deps;
   const sub = await db.select().from(schema.submissions).where(eq(schema.submissions.id, submissionId)).get();
   if (!sub) return null;
+  const vision = await visionForScan(deps, scanSettings(deps, sub));
   const base = { visionProvider: vision.id, visionModel: vision.model };
   if (!regions.view(sub.regionId)) {
     return persist(deps, submissionId, { ...base, status: 'rejected', rating: null, reasons: ['region_unavailable'], checks: [], frames: [], litter: [], usableFrames: 0, agreement: null });

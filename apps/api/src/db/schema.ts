@@ -100,6 +100,8 @@ export const submissions = sqliteTable(
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
     reviewerNote: text('reviewer_note'),
+    /** JSON DevSettings: test servers only, the dev-mode settings the scan was taken with. */
+    devSettings: text('dev_settings'),
   },
   (t) => [
     uniqueIndex('submissions_client').on(t.clientId),
@@ -250,7 +252,8 @@ CREATE TABLE IF NOT EXISTS submissions (
   frame_count INTEGER,
   decided_at TEXT,
   decided_by TEXT,
-  reviewer_note TEXT
+  reviewer_note TEXT,
+  dev_settings TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS submissions_client ON submissions(client_id);
 CREATE INDEX IF NOT EXISTS submissions_region_status ON submissions(region_id, status);
@@ -329,4 +332,5 @@ export const ADDED_COLUMNS: Array<{ table: string; column: string; type: string 
   { table: 'submission_frames', column: 'attempts', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'submission_frames', column: 'last_attempt_at', type: 'TEXT' },
   { table: 'submission_frames', column: 'analyzed_at', type: 'TEXT' },
+  { table: 'submissions', column: 'dev_settings', type: 'TEXT' },
 ];

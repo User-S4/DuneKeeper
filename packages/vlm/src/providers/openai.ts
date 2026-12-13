@@ -24,7 +24,7 @@ export class OpenAIVisionProvider implements VisionProvider {
     const response = await this.client.responses.parse(
       {
         model: this.model,
-        instructions: FRAME_ANALYSIS_INSTRUCTIONS,
+        instructions: frame.instructions ?? FRAME_ANALYSIS_INSTRUCTIONS,
         input: [
           {
             role: 'user',

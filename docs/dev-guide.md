@@ -15,9 +15,21 @@ How to run, view and test the app yourself. Keep this short and update it whenev
 
 After changing `.env`, restart `serve` (or `dev`).
 
-## Profiles: which one am I on?
+## Modes and profiles
 
-Set by `APP_PROFILE` in `.env`. The badge next to the logo shows it ("Simulation", "Field test"); production shows no badge. `GET /api/config` returns the active profile and vision model.
+`APP_PROFILE` in `.env` (or in `wrangler.jsonc` on Cloudflare) sets the **server's** profile. On any profile but `production`, the app first shows a **mode picker**:
+
+| Mode | What it is |
+|---|---|
+| **Dev mode** | The server's profile with every setting adjustable on the phone (`/dev`, more under `/dev/advanced`). Badge: "Dev". |
+| **Production preview** | Production rules and no debug tools, so you see what campers get. Badge: "Preview". Region rules stay the server's. |
+| **Staff dashboard** | Opens `/staff`. |
+
+Tap the badge to change settings or switch mode (`/mode`). A `production` server shows no picker and ignores dev settings. Settings are kept on the phone; each scan stores the settings it was taken with and is judged by them.
+
+**Dev settings.** Main screen: AI model (main and backup), ground accepted (desert only / any outdoor ground / any ground, indoors too), real or simulated location and camera, location checks on/off, check-in wait. Advanced: the full AI instructions plus extra text, photos per scan, usable photos needed, turn speed, tilt, scan time, scans per day, agreement, blur people on/off, and a blur test on any photo.
+
+Server profiles:
 
 | | `sim` | `field` | `production` |
 |---|---|---|---|
@@ -41,6 +53,9 @@ On a laptop or tablet these show inside a phone-shaped frame; on a phone they fi
 | `/r/:token` | Refill landing | Where a station QR code opens. Logs the refill directly. |
 | `/leave-clean` | Leave clean | Check in at your campsite, then later do the guided 360° scan. The result comes back as clean, needs cleanup, review or rejected, with reasons. |
 | `/rewards` | Rewards | Bottles saved, clean campsites, badges and rewards to claim. |
+| `/mode` · `/dev` · `/dev/advanced` | Mode picker; dev settings | Test servers only (see above). |
+
+**Face blur.** Before each scan photo uploads, the phone blurs the people in it: head and shoulders when close, the whole person when far away. The detector (`apps/web/public/mediapipe/models/`) and runtime (copied from `node_modules` at build time) load when the Leave clean page opens and are then kept offline. If they can't load, the photo is sent unblurred.
 
 **Debug panel** (sim and field, bottom left of the map): position, GPS accuracy, region, vision model, plus links to the staff dashboard and the photo test. In sim, tap the map to move the simulated phone.
 
@@ -59,11 +74,12 @@ Sign in with `STAFF_TOKEN` from `.env`. In sim/field with no token set, the dash
 
 ## API (for debugging)
 
-All under `/api`. Visitor calls identify the phone with an anonymous device id; staff calls need the staff token.
+All under `/api`. Visitor calls identify the phone with an anonymous device id; staff calls need the staff token. In dev mode every call also carries the `x-dev-settings` header.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` · `GET /config` | Liveness; active profile and vision model. |
+| `GET /health` · `GET /config` | Liveness; server profile, whether dev mode is allowed, vision model. |
+| `GET /dev/options` | Dev mode: models it may pick (providers with a key), defaults, AI instructions per ground setting. 404 in production. |
 | `GET /regions/resolve?lat&lng` · `GET /regions/:id` | Which region you're in; its details. |
 | `GET\|POST /regions/:id/pois` · `POST /regions/:id/reports` | Map points (list/add); litter or status reports. |
 | `POST /regions/:id/refills` · `POST /regions/:id/checkins` | Log a refill; campsite check-in. |
@@ -82,9 +98,13 @@ All under `/api`. Visitor calls identify the phone with an anonymous device id; 
 | `VLM_FALLBACK_PROVIDER` | Optional backup, tried for a photo when the main provider fails. |
 | `*_API_KEY` | Keys. Never commit them. |
 
+## Accuracy test
+
+`npm run eval -- --dir eval-data/<set> --provider gemini --model gemini-3.5-flash-lite [--scene outdoor] [--rpm 12]`. Sub-folders name the expected result (`clean`, `light_litter`, `heavy_litter`, ...). `--scene` uses dev mode's ground settings; `--rpm` keeps a free tier under its per-minute quota. Reports go to `data/eval/`. Test photos stay in the gitignored `eval-data/`.
+
 ## Testing checklist
 
-1. `APP_PROFILE=field` and a real model set; restart `serve` and open the tunnel link on the phone.
+1. `APP_PROFILE=field` and a real model set; restart `serve` and open the tunnel link on the phone. Pick Dev mode.
 2. Map shows; add a refill point outdoors (wait for the GPS warning to clear).
 3. Refill: type the 3-digit code from Staff → Station QR codes.
 4. Leave clean: check in, wait 5 min, scan. Try one clean spot and one with litter you placed.

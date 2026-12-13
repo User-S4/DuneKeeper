@@ -10,7 +10,7 @@ import type { Db } from './db';
 import * as schema from './db/schema';
 import { RegionRegistry } from './regions/registry';
 import { sweep, type PipelineDeps } from './verification/pipeline';
-import { buildVision, describeVision } from './vision-setup';
+import { VisionPool, buildVision, describeVision } from './vision-setup';
 
 /** Minimal shapes of the Workers runtime types used here (avoids pulling in the full type package). */
 interface WorkerCtx {
@@ -38,8 +38,9 @@ function setup(env: Env) {
     regions.logLoaded();
     const vision = await buildVision(config);
     console.log(`[api] profile=${config.profile.id} vision=${describeVision(vision)}`);
-    const deps: PipelineDeps = { config, db, regions, vision };
-    const app = createApp({ ...deps, defer: (c, task) => c.executionCtx.waitUntil(task) });
+    const pool = new VisionPool(config, vision);
+    const deps: PipelineDeps = { config, db, regions, vision, visionFor: (s) => pool.forSettings(s) };
+    const app = createApp({ ...deps, pool, defer: (c, task) => c.executionCtx.waitUntil(task) });
     return { app, deps };
   })();
   ready.catch(() => {

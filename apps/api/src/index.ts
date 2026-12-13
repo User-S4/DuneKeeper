@@ -7,7 +7,7 @@ import { openDb } from './db/node';
 import { loadRegionDirs } from './regions/load-dirs';
 import { RegionRegistry } from './regions/registry';
 import { sweep } from './verification/pipeline';
-import { buildVision, describeVision } from './vision-setup';
+import { VisionPool, buildVision, describeVision } from './vision-setup';
 
 /** Same cadence as the Worker's cron trigger. */
 const SWEEP_INTERVAL_MS = 60_000;
@@ -24,7 +24,8 @@ if (config.profile.id === 'production' && !config.staffToken) {
   console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is open (allowed outside production only).');
 }
 
-const deps = { config, db, regions, vision };
+const pool = new VisionPool(config, vision);
+const deps = { config, db, regions, vision, pool, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s) };
 const runSweep = () =>
   sweep(deps)
     .then((r) => {

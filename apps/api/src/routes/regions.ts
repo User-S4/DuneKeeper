@@ -5,12 +5,13 @@ import {
   haversineMeters,
   pointInArea,
   type LngLat,
+  locationChecksOn,
 } from '@app/shared';
 import { changes, schema } from '../db';
 import { listPois as listPoisFor } from '../regions/pois';
 import { isDeviceId, type AppDeps, type AppEnv } from '../context';
 
-/** Outside the sim profile, a status report must come from near the point it describes. */
+/** With a real location (and location checks on), a status report must come from near the point it describes. */
 const REPORT_MAX_DISTANCE_M = 1_000;
 
 function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat | null {
@@ -21,9 +22,8 @@ function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat |
   return [ln, la];
 }
 
-export function regionRoutes({ config, db, regions }: AppDeps) {
+export function regionRoutes({ db, regions }: AppDeps) {
   const app = new Hono<AppEnv>();
-  const { profile } = config;
 
   const listPois = (regionId: string) => listPoisFor(db, regions, regionId);
 
@@ -44,7 +44,7 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
   });
 
   app.post('/:regionId/pois', async (c) => {
-    if (!profile.allowCommunityPoiCreation) return c.json({ error: 'not_allowed_in_profile' }, 403);
+    if (!c.get('profile').allowCommunityPoiCreation) return c.json({ error: 'not_allowed_in_profile' }, 403);
     const regionId = c.req.param('regionId');
     const region = regions.view(regionId);
     if (!region) return c.json({ error: 'region_not_found' }, 404);
@@ -86,7 +86,7 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
     const poi = (await listPois(regionId)).find((p) => p.id === r.poiId);
     if (!poi) return c.json({ error: 'poi_not_found' }, 404);
     if (new Date(r.reportedAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'reported_in_future' }, 422);
-    if (profile.id !== 'sim') {
+    if (c.get('profile').location !== 'simulated' && locationChecksOn(c.get('dev'))) {
       if (!r.location) return c.json({ error: 'location_required' }, 422);
       if (haversineMeters(r.location, poi.location) > REPORT_MAX_DISTANCE_M) return c.json({ error: 'too_far_from_point' }, 422);
     }

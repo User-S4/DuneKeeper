@@ -32,7 +32,7 @@ export class GeminiVisionProvider implements VisionProvider {
         },
       ],
       config: {
-        systemInstruction: FRAME_ANALYSIS_INSTRUCTIONS,
+        systemInstruction: frame.instructions ?? FRAME_ANALYSIS_INSTRUCTIONS,
         responseMimeType: 'application/json',
         responseJsonSchema: WIRE_JSON_SCHEMA,
         abortSignal: opts?.signal,

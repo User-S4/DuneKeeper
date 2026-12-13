@@ -10,6 +10,7 @@ import { ScanReadout } from '../components/ScanReadout';
 import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
+import { devSettings } from '../dev/settings';
 import { preloadBlur } from '../privacy/blur';
 import { outbox } from '../sync/outbox';
 import { useOutbox } from '../sync/useOutbox';
@@ -85,6 +86,8 @@ export function LeaveCleanPage() {
         cameraSource: simulatedCamera ? 'simulated' : 'device',
         frames: capture.frames.map(({ previewUrl: _p, bytes: _b, ...f }) => f),
         scan: capture.scanMeta(anchor),
+        // The dev mode settings this scan was taken with (test servers only).
+        dev: (config?.devAllowed && devSettings.get()) || undefined,
       });
       if (!navigator.onLine) notify({ tone: 'ok', key: 'clean.queuedOffline' });
       capture.reset();

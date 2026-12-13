@@ -7,6 +7,7 @@ import './styles.css';
 import { ActivityProvider } from './activity/ActivityContext';
 import { AppLayout } from './App';
 import { LeaveCleanPage } from './pages/LeaveCleanPage';
+import { DevAdvancedPage, DevPage, ModePicker } from './pages/DevPage';
 import { MapPage } from './pages/MapPage';
 import { RefillLanding, RefillPage } from './pages/RefillPage';
 import { RewardsPage } from './pages/RewardsPage';
@@ -26,6 +27,9 @@ const router = createBrowserRouter([
       { path: 'leave-clean', element: <LeaveCleanPage /> },
       { path: 'rewards', element: <RewardsPage /> },
       { path: 'staff', element: <StaffPage /> },
+      { path: 'mode', element: <ModePicker /> },
+      { path: 'dev', element: <DevPage /> },
+      { path: 'dev/advanced', element: <DevAdvancedPage /> },
     ],
   },
 ]);

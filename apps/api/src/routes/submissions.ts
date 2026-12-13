@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit';
 import {
   CampsiteSubmissionInputSchema,
   CampsiteSubmissionStartSchema,
+  devAllowed,
   SubmissionFrameSchema,
   type CampsiteSubmissionStart,
   type SubmissionStartResponse,
@@ -84,6 +85,8 @@ export function submissionRoutes(deps: AppDeps) {
         captureMode: s.scan?.mode ?? null,
         scan: s.scan ? JSON.stringify(s.scan) : null,
         frameCount: s.frames.length,
+        // A scan keeps the dev settings it was taken with (sent with it, else the request's).
+        devSettings: devAllowed(deps.config.profile) && (s.dev ?? c.get('dev')) ? JSON.stringify(s.dev ?? c.get('dev')) : null,
       })
       .run();
 
