@@ -1,7 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import type { CampsiteSubmissionInput, SubmissionStartResponse } from '@app/shared';
 import { ApiError, NetworkError, apiPost } from '../api/client';
-import { blurPeople } from '../privacy/blur';
+import { BlurUnavailableError, blurPeople, needsBlurBeforeUpload } from '../privacy/blur';
 
 export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
 
@@ -91,14 +91,15 @@ async function uploadScan(item: OutboxItem, onProgress: (done: number, total: nu
   onProgress(have.size, frames.length);
   for (const [i, frame] of frames.entries()) {
     if (have.has(i)) continue;
-    // Faces are blurred here, just before the photo leaves the phone (there is signal at this point,
-    // so the blur runtime can load if it was not cached yet).
-    const blurred = blur ? await blurPeople(frame.imageBase64, frame.mimeType) : { base64: frame.imageBase64, regions: null };
-    const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, {
-      ...frame,
-      imageBase64: blurred.base64,
-      blurredRegions: blurred.regions,
-    });
+    // Photos are normally blurred on the review screen. Any that weren't (the blur couldn't load
+    // then) are blurred here; if it still can't load, the upload waits rather than send them unblurred.
+    let body = frame;
+    if (needsBlurBeforeUpload(frame, blur)) {
+      const blurred = await blurPeople(frame.imageBase64, frame.mimeType);
+      if (blurred.regions === null) throw new BlurUnavailableError();
+      body = { ...frame, imageBase64: blurred.base64, mimeType: blurred.regions ? 'image/jpeg' : frame.mimeType, blurredRegions: blurred.regions };
+    }
+    const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, body);
     have.add(i);
     onProgress(have.size, frames.length);
     if (!OPEN.has(r.status)) break;
@@ -234,7 +235,8 @@ class Outbox {
           continue;
         }
         // Network or server trouble: keep the order, stop here and retry later.
-        const code = err instanceof NetworkError ? err.code : err instanceof ApiError ? `server_${err.status}` : 'unreachable';
+        const code =
+          err instanceof NetworkError || err instanceof BlurUnavailableError ? err.code : err instanceof ApiError ? `server_${err.status}` : 'unreachable';
         await put({ ...item, attempts: item.attempts + 1, lastError: code });
         this.failures++;
         const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));

@@ -1638,3 +1638,7 @@ a.badge {
 [dir='rtl'] .back-btn svg {
   transform: scaleX(-1);
 }
+
+.people-banner p {
+  margin: 4px 0 0;
+}

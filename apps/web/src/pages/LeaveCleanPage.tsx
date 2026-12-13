@@ -10,7 +10,8 @@ import { ScanReadout } from '../components/ScanReadout';
 import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
-import { devSettings } from '../dev/settings';
+import { devSettings, useDevSettings } from '../dev/settings';
+import { usePrivacyCheck } from '../privacy/usePrivacyCheck';
 import { preloadBlur } from '../privacy/blur';
 import { outbox } from '../sync/outbox';
 import { useOutbox } from '../sync/useOutbox';
@@ -55,6 +56,13 @@ export function LeaveCleanPage() {
     sim: simulatedCamera ? { scenario, sweep } : undefined,
   });
 
+  // People in the photos are blurred on the phone as soon as the scan ends (dev mode can switch it off).
+  const dev = useDevSettings();
+  const blurEnabled = !(config?.devAllowed && dev?.mode === 'dev' && dev.blurPeople === false);
+  const privacy = usePrivacyCheck(capture.frames, capture.state === 'review', blurEnabled);
+  const reviewFrames = privacy.status === 'done' ? privacy.frames : capture.frames;
+  const peopleFound = privacy.status === 'done' && privacy.peopleFrames > 0;
+
   const pendingSubmissions = items.filter((i) => i.kind === 'submission');
   const latest: SubmissionSummary | undefined = summary?.submissions[0];
   const minFrames = capture.captureMode === 'timed' || capture.captureMode === null ? (profile?.verification.minFrames ?? 4) : guided.minFrames;
@@ -84,7 +92,7 @@ export function LeaveCleanPage() {
         startedAt: capture.startedAt,
         finishedAt: capture.finishedAt ?? new Date().toISOString(),
         cameraSource: simulatedCamera ? 'simulated' : 'device',
-        frames: capture.frames.map(({ previewUrl: _p, bytes: _b, ...f }) => f),
+        frames: reviewFrames.map(({ previewUrl: _p, bytes: _b, ...f }) => f),
         scan: capture.scanMeta(anchor),
         // The dev mode settings this scan was taken with (test servers only).
         dev: (config?.devAllowed && devSettings.get()) || undefined,
@@ -342,8 +350,16 @@ export function LeaveCleanPage() {
 
           {capture.state === 'review' && (
             <>
+              {privacy.status === 'checking' && <p className="banner">{t('clean.people.checking', { done: privacy.done, total: capture.frames.length })}</p>}
+              {privacy.status === 'unavailable' && <p className="banner">{t('clean.people.later')}</p>}
+              {privacy.status === 'done' && privacy.peopleFrames > 0 && (
+                <div className="banner people-banner" role="status">
+                  <strong>{t('clean.people.foundTitle')}</strong>
+                  <p>{t('clean.people.found', { count: privacy.peopleFrames, total: capture.frames.length })}</p>
+                </div>
+              )}
               <div className="thumbs">
-                {capture.frames.map((f, i) => (
+                {reviewFrames.map((f, i) => (
                   <figure key={i}>
                     <img src={f.previewUrl} alt={t('clean.frameAlt', { n: i + 1 })} />
                     <figcaption dir="ltr">{typeof f.turnDeg === 'number' ? `${Math.round(f.turnDeg)}°` : f.heading === null ? '–' : `${Math.round(f.heading)}°`}</figcaption>
@@ -352,11 +368,15 @@ export function LeaveCleanPage() {
               </div>
               {capture.frames.length < minFrames && <p className="banner">{t('clean.tooFewFrames', { n: minFrames })}</p>}
               <div className="row">
-                <button className="btn ghost" onClick={capture.reset}>
-                  {t('clean.retake')}
+                <button className={peopleFound ? 'btn primary' : 'btn ghost'} onClick={capture.reset}>
+                  {t(peopleFound ? 'clean.people.rescan' : 'clean.retake')}
                 </button>
-                <button className="btn primary" disabled={submitting || (!profile.debugPanel && capture.frames.length < minFrames)} onClick={() => void submit()}>
-                  {t('clean.submit')}
+                <button
+                  className={peopleFound ? 'btn' : 'btn primary'}
+                  disabled={submitting || privacy.status === 'checking' || (!profile.debugPanel && capture.frames.length < minFrames)}
+                  onClick={() => void submit()}
+                >
+                  {t(peopleFound ? 'clean.people.sendBlurred' : 'clean.submit')}
                 </button>
               </div>
             </>

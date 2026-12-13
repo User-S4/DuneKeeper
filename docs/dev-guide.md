@@ -55,7 +55,7 @@ On a laptop or tablet these show inside a phone-shaped frame; on a phone they fi
 | `/rewards` | Rewards | Bottles saved, clean campsites, badges and rewards to claim. |
 | `/mode` · `/dev` · `/dev/advanced` | Mode picker; dev settings | Test servers only (see above). |
 
-**Face blur.** Before each scan photo uploads, the phone blurs the people in it: head and shoulders when close, the whole person when far away. The detector (`apps/web/public/mediapipe/models/`) and runtime (copied from `node_modules` at build time) load when the Leave clean page opens and are then kept offline. If they can't load, the photo is sent unblurred.
+**Face blur.** As soon as a scan ends, the phone blurs the people in it (head and shoulders when close, the whole person when far away), before the camper can send it. If anyone was found, the review screen says so and offers **Rescan** (recommended, since blurring can hide litter) or **Send blurred scan**. Unblurred photos are never queued. If the blur can't load on the review screen, the scan is queued and blurred just before upload; if it still can't load, the upload waits and retries, and never sends unblurred photos. The detector (`apps/web/public/mediapipe/models/`) and runtime (copied from `node_modules` at build time) load when the Leave clean page opens and are then kept offline.
 
 **Debug panel** (sim and field, bottom left of the map): position, GPS accuracy, region, vision model, plus links to the staff dashboard and the photo test. In sim, tap the map to move the simulated phone.
 

@@ -132,3 +132,19 @@ export async function blurPeople(base64: string, mimeType = 'image/jpeg'): Promi
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', KEYFRAME_QUALITY));
   return { base64: toBase64(new Uint8Array(await blob.arrayBuffer())), regions: people.length };
 }
+
+/** Thrown when a photo must be blurred before upload but the blur can't load yet. The upload waits and retries. */
+export class BlurUnavailableError extends Error {
+  readonly code = 'blur_unavailable';
+  constructor() {
+    super('blur_unavailable');
+  }
+}
+
+/**
+ * Whether a queued photo still needs blurring before it leaves the phone. Photos checked on the
+ * review screen carry `blurredRegions` (0 when nobody was found) and are sent as they are.
+ */
+export function needsBlurBeforeUpload(frame: { blurredRegions?: number | null }, blurEnabled: boolean): boolean {
+  return blurEnabled && typeof frame.blurredRegions !== 'number';
+}

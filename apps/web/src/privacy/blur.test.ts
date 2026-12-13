@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurRegion } from './blur';
+import { blurRegion, needsBlurBeforeUpload } from './blur';
 
 const W = 768;
 const H = 1024;
@@ -31,5 +31,21 @@ describe('blurRegion', () => {
     expect(r.y).toBeGreaterThanOrEqual(0);
     expect(r.x + r.w).toBeLessThanOrEqual(W);
     expect(r.y + r.h).toBeLessThanOrEqual(H);
+  });
+});
+
+describe('needsBlurBeforeUpload', () => {
+  it('skips photos already checked on the review screen', () => {
+    expect(needsBlurBeforeUpload({ blurredRegions: 0 }, true)).toBe(false);
+    expect(needsBlurBeforeUpload({ blurredRegions: 2 }, true)).toBe(false);
+  });
+
+  it('blurs photos the review screen could not check', () => {
+    expect(needsBlurBeforeUpload({}, true)).toBe(true);
+    expect(needsBlurBeforeUpload({ blurredRegions: null }, true)).toBe(true);
+  });
+
+  it('never blurs when dev mode switched the blur off', () => {
+    expect(needsBlurBeforeUpload({}, false)).toBe(false);
   });
 });
