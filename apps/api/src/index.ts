@@ -1,33 +1,22 @@
+// Local (Node) entry point: `npm run dev` / `npm run serve`. The Cloudflare entry point is worker.ts.
+import { REPO_ROOT, fromRoot } from './node-env';
 import { serve } from '@hono/node-server';
-import { FallbackVisionProvider, createVisionProvider } from '@app/vlm';
 import { createApp } from './app';
-import { REPO_ROOT, loadConfig } from './config';
-import { openDb } from './db';
+import { loadConfig } from './config';
+import { openDb } from './db/node';
+import { loadRegionDirs } from './regions/load-dirs';
 import { RegionRegistry } from './regions/registry';
-import { VerificationRunner } from './verification/runner';
+import { sweep } from './verification/pipeline';
+import { buildVision, describeVision } from './vision-setup';
 
-const FRAME_PURGE_INTERVAL_MS = 15 * 60_000;
+/** Same cadence as the Worker's cron trigger. */
+const SWEEP_INTERVAL_MS = 60_000;
 
-const config = loadConfig();
-const db = openDb(config.dbPath);
+const config = loadConfig(process.env);
+const db = openDb(fromRoot(config.dbPath));
 const regions = new RegionRegistry(config.profile);
-regions.load(config.regionDirs, REPO_ROOT);
-
-const primaryVision = await createVisionProvider({
-  provider: config.vision.provider,
-  model: config.vision.model,
-  effort: config.vision.effort,
-  apiKeys: config.vision.apiKeys,
-  mock: { honourHints: config.profile.id === 'sim', latencyMs: 400 },
-});
-const fb = config.vision.fallback;
-const vision = fb
-  ? new FallbackVisionProvider(
-      primaryVision,
-      await createVisionProvider({ provider: fb.provider, model: fb.model, effort: config.vision.effort, apiKeys: config.vision.apiKeys }),
-    )
-  : primaryVision;
-console.log(`[api] vision: ${primaryVision.id}/${primaryVision.model}${vision instanceof FallbackVisionProvider ? `, backup ${vision.backup.id}/${vision.backup.model}` : ''}`);
+loadRegionDirs(regions, config.regionDirs.map(fromRoot), REPO_ROOT);
+const vision = await buildVision(config);
 
 if (config.profile.id === 'production' && !config.staffToken) {
   console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is disabled.');
@@ -35,18 +24,23 @@ if (config.profile.id === 'production' && !config.staffToken) {
   console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is open (allowed outside production only).');
 }
 
-const runner = new VerificationRunner({ config, db, regions, vision });
-const resumed = runner.resumePending();
-if (resumed) console.log(`[verify] resumed ${resumed} unfinished submission(s)`);
-const purge = () => {
-  const n = runner.purgeFrames();
-  if (n) console.log(`[verify] purged ${n} stored frame(s)`);
-};
-purge();
-setInterval(purge, FRAME_PURGE_INTERVAL_MS).unref();
+const deps = { config, db, regions, vision };
+const runSweep = () =>
+  sweep(deps)
+    .then((r) => {
+      if (r.retried || r.finalized || r.abandoned || r.purged) console.log(`[verify] sweep: ${JSON.stringify(r)}`);
+    })
+    .catch((err) => console.error('[verify] sweep failed', err));
+void runSweep();
+setInterval(runSweep, SWEEP_INTERVAL_MS).unref();
 
-const app = createApp({ config, db, regions, vision, runner });
+const app = createApp({
+  ...deps,
+  defer: (_c, task) => {
+    task.catch((err) => console.error('[verify] background task failed', err));
+  },
+});
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {
-  console.log(`[api] profile=${config.profile.id} vision=${vision.id}/${vision.model} listening on http://localhost:${info.port}`);
+  console.log(`[api] profile=${config.profile.id} vision=${describeVision(vision)} listening on http://localhost:${info.port}`);
 });

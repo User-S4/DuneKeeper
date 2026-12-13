@@ -71,6 +71,8 @@ export const SubmissionFrameSchema = z.object({
   bright: z.boolean().optional(),
   /** Guided scan: which 30° target this frame fills (0 = where the turn started). */
   slot: z.number().int().min(0).max(35).nullable().optional(),
+  /** People blurred on the phone before upload; null when the blur could not run. */
+  blurredRegions: z.number().int().min(0).max(100).nullable().optional(),
 });
 export type SubmissionFrame = z.infer<typeof SubmissionFrameSchema>;
 
@@ -85,6 +87,25 @@ export const CampsiteSubmissionInputSchema = z.object({
   scan: ScanMetaSchema.optional(),
 });
 export type CampsiteSubmissionInput = z.infer<typeof CampsiteSubmissionInputSchema>;
+
+/**
+ * Start of a scan upload: everything but the image bytes. The photos then follow one request each
+ * (POST .../submissions/:id/frames/:index), which keeps every request small and lets the server
+ * check each photo as soon as it arrives.
+ */
+export const CampsiteSubmissionStartSchema = CampsiteSubmissionInputSchema.omit({ frames: true }).extend({
+  /** Every photo's details (time, heading, location, tilt) without the image, so the hard rules run before any upload. */
+  frames: z.array(SubmissionFrameSchema.omit({ imageBase64: true })).min(1).max(MAX_FRAMES),
+});
+export type CampsiteSubmissionStart = z.infer<typeof CampsiteSubmissionStartSchema>;
+
+/** Server reply to a scan start: which photos it already holds, so an interrupted upload resumes. */
+export interface SubmissionStartResponse {
+  id: string;
+  status: SubmissionStatus;
+  duplicate?: boolean;
+  received: number[];
+}
 
 export const SUBMISSION_STATUSES = ['queued', 'processing', 'verified', 'needs_cleanup', 'needs_review', 'rejected', 'error'] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];

@@ -33,3 +33,11 @@ private-docs/
 
 # Evaluation photos (may show people, plates or private sites)
 eval-data/
+
+# Cloudflare local state and local Worker secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Face-blur runtime, copied from node_modules at build time
+apps/web/public/mediapipe/wasm/

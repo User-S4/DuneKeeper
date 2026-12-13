@@ -9,6 +9,8 @@ How to run, view and test the app yourself. Keep this short and update it whenev
 | `npm run dev` | Dev mode with hot reload. Web on `:5173`, API on `:8787`. Desktop only (no HTTPS, so phone camera and sensors won't work). |
 | `npm run serve` | Builds and serves the production bundle (web `:5173`, API `:8787`). Use this for phone tests. |
 | `npm run tunnel` | Temporary public HTTPS link to `:5173` so a phone can open it. The link changes on every restart. |
+| `npm run cf:dev` | The Cloudflare version locally (Worker + local D1) on `:8787`. Reads keys from `.env`. Use it to check a change before pushing. |
+| Push to `main` | Deploys to Cloudflare (see [deploy-cloudflare.md](deploy-cloudflare.md)). |
 | `npm test` · `npm run typecheck` · `npm run check:leaks` | Tests, types, private-word scan. Run all three before committing. |
 
 After changing `.env`, restart `serve` (or `dev`).
@@ -65,7 +67,9 @@ All under `/api`. Visitor calls identify the phone with an anonymous device id; 
 | `GET /regions/resolve?lat&lng` · `GET /regions/:id` | Which region you're in; its details. |
 | `GET\|POST /regions/:id/pois` · `POST /regions/:id/reports` | Map points (list/add); litter or status reports. |
 | `POST /regions/:id/refills` · `POST /regions/:id/checkins` | Log a refill; campsite check-in. |
-| `POST /regions/:id/submissions` · `GET /regions/:id/submissions/:sid` | Upload a scan; poll its result. |
+| `POST /regions/:id/submissions` | Start a scan: its details without images. Hard rules run here. Replies with the photos already received. |
+| `POST /regions/:id/submissions/:sid/frames/:n` | One photo of a scan; analysed straight away. |
+| `GET /regions/:id/submissions/:sid` | Poll a scan's result. |
 | `GET /regions/:id/me` · `POST /regions/:id/claims` | Your progress; claim a reward. |
 | `/staff/...` | `auth-check`, `lab/providers`, `:id/stats`, `:id/review`, `submissions/:sid/decision`, `:id/redeem`, `:id/station-codes`, `:id/community-pois`, `community-pois/:pid/hidden` |
 

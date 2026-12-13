@@ -6,7 +6,7 @@ import {
   pointInArea,
   type LngLat,
 } from '@app/shared';
-import { schema } from '../db';
+import { changes, schema } from '../db';
 import { listPois as listPoisFor } from '../regions/pois';
 import { isDeviceId, type AppDeps, type AppEnv } from '../context';
 
@@ -37,10 +37,10 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
     return region ? c.json(region) : c.json({ error: 'region_not_found' }, 404);
   });
 
-  app.get('/:regionId/pois', (c) => {
+  app.get('/:regionId/pois', async (c) => {
     const regionId = c.req.param('regionId');
     if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
-    return c.json({ pois: listPois(regionId) });
+    return c.json({ pois: await listPois(regionId) });
   });
 
   app.post('/:regionId/pois', async (c) => {
@@ -56,7 +56,8 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
     if (!pointInArea(input.data.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
 
     const id = `c-${input.data.clientId}`;
-    db.insert(schema.communityPois)
+    await db
+      .insert(schema.communityPois)
       .values({
         id,
         regionId,
@@ -82,7 +83,7 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
     if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
     const r = input.data;
 
-    const poi = listPois(regionId).find((p) => p.id === r.poiId);
+    const poi = (await listPois(regionId)).find((p) => p.id === r.poiId);
     if (!poi) return c.json({ error: 'poi_not_found' }, 404);
     if (new Date(r.reportedAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'reported_in_future' }, 422);
     if (profile.id !== 'sim') {
@@ -90,7 +91,7 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
       if (haversineMeters(r.location, poi.location) > REPORT_MAX_DISTANCE_M) return c.json({ error: 'too_far_from_point' }, 422);
     }
 
-    const result = db
+    const result = await db
       .insert(schema.poiReports)
       .values({
         clientId: r.clientId,
@@ -108,7 +109,8 @@ export function regionRoutes({ config, db, regions }: AppDeps) {
       })
       .onConflictDoNothing()
       .run();
-    return c.json({ stored: result.changes > 0, duplicate: result.changes === 0 }, result.changes > 0 ? 201 : 200);
+    const stored = changes(result) > 0;
+    return c.json({ stored, duplicate: !stored }, stored ? 201 : 200);
   });
 
   return app;

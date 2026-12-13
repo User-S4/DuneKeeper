@@ -1,21 +1,21 @@
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import type { VisionProvider } from '@app/vlm';
-import type { AppConfig } from './config';
-import type { Db } from './db';
 import type { RegionRegistry } from './regions/registry';
-import type { VerificationRunner } from './verification/runner';
-
-export interface AppDeps {
-  config: AppConfig;
-  db: Db;
-  regions: RegionRegistry;
-  vision: VisionProvider;
-  runner: VerificationRunner;
-}
+import type { PipelineDeps } from './verification/pipeline';
 
 export type AppEnv = {
   Variables: { deviceId: string };
 };
+
+/**
+ * Keep work running after the response is sent (e.g. analysing an uploaded photo).
+ * On Cloudflare this is `waitUntil`; locally the promise simply runs on (and is tracked for tests).
+ */
+export type Defer = (c: Context<AppEnv>, task: Promise<unknown>) => void;
+
+export interface AppDeps extends PipelineDeps {
+  defer: Defer;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import type { ScanMeta } from '@app/shared';
-import { openDb } from './db';
+import { openDb } from './db/node';
 import { DEMO_CENTER, checkIn, fakeFrameBase64, get, json, makeTestApp, post, type TestApp } from './test-helpers';
 
 /** A guided scan as the app sends it: one frame per 30° slot, with gyro turn and tilt. */
@@ -52,7 +52,7 @@ async function submitAndWait(t: TestApp, body: unknown) {
   const res = await post(t, '/api/regions/demo-dunes/submissions', body);
   expect(res.status).toBe(202);
   const { id } = await json(res);
-  await t.runner.idle();
+  await t.idle();
   return json(await get(t, `/api/regions/demo-dunes/submissions/${id}`));
 }
 

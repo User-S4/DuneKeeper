@@ -10,6 +10,7 @@ import { ScanReadout } from '../components/ScanReadout';
 import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
+import { preloadBlur } from '../privacy/blur';
 import { outbox } from '../sync/outbox';
 import { useOutbox } from '../sync/useOutbox';
 import type { Fix } from '../location/sources';
@@ -35,6 +36,11 @@ export function LeaveCleanPage() {
   useEffect(() => {
     fixRef.current = fix;
   }, [fix]);
+
+  // Fetch the face-blur runtime while there is signal, so it is cached before the scan is uploaded.
+  useEffect(() => {
+    if (navigator.onLine) void preloadBlur();
+  }, []);
 
   const [scenario, setScenario] = useState<SimScenario>('clean');
   const [sweep, setSweep] = useState<SimSweep>('steady');
@@ -99,7 +105,12 @@ export function LeaveCleanPage() {
       else if (stalled) {
         const code = stalled.lastError?.startsWith('server_') ? 'server' : (stalled.lastError ?? 'unreachable');
         message = t('clean.retrying', { reason: t(`sync.error.${code}`, { defaultValue: t('sync.error.unreachable') }) });
-      } else message = pendingSubmissions.length > 1 ? t('clean.uploadingMany', { count: pendingSubmissions.length }) : t('clean.uploading');
+      } else {
+        const progress = outbox.progress(pendingSubmissions[0]!.id);
+        if (pendingSubmissions.length > 1) message = t('clean.uploadingMany', { count: pendingSubmissions.length });
+        else if (progress) message = t('clean.uploadingProgress', { done: progress.done, total: progress.total });
+        else message = t('clean.uploading');
+      }
       pendingCard = (
         <section className="card">
           <h2>{t('clean.statusTitle')}</h2>

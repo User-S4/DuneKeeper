@@ -12,7 +12,7 @@ import {
   type RewardClaim,
   type SubmissionSummary,
 } from '@app/shared';
-import { schema, type Db } from '../db';
+import { changes, schema, type Db } from '../db';
 import { requireDevice, type AppDeps, type AppEnv } from '../context';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -26,24 +26,28 @@ export function claimCode(): string {
   return out;
 }
 
-export function ledger(db: Db, regionId: string, deviceId: string) {
+export async function ledger(db: Db, regionId: string, deviceId: string) {
   const bottlesSaved =
-    db
-      .select({ n: sql<number>`count(*)` })
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
       .from(schema.refills)
-      .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true)))
-      .get()?.n ?? 0;
+        .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true)))
+        .get()
+    )?.n ?? 0;
   const cleanCampsites =
-    db
-      .select({ n: sql<number>`count(*)` })
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
       .from(schema.submissions)
-      .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId), eq(schema.submissions.status, 'verified')))
-      .get()?.n ?? 0;
-  const spent = db
+        .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId), eq(schema.submissions.status, 'verified')))
+        .get()
+    )?.n ?? 0;
+  const spent = (await db
     .select({ b: sql<number>`coalesce(sum(cost_bottles), 0)`, c: sql<number>`coalesce(sum(cost_campsites), 0)` })
     .from(schema.claims)
     .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.deviceId, deviceId)))
-    .get() ?? { b: 0, c: 0 };
+    .get()) ?? { b: 0, c: 0 };
   return {
     bottlesSaved,
     cleanCampsites,
@@ -51,9 +55,9 @@ export function ledger(db: Db, regionId: string, deviceId: string) {
   };
 }
 
-export function latestCheckin(db: Db, regionId: string, deviceId: string) {
+export async function latestCheckin(db: Db, regionId: string, deviceId: string) {
   const since = new Date(Date.now() - CHECKIN_VALID_DAYS * 86_400_000).toISOString();
-  return db
+  return await db
     .select()
     .from(schema.checkins)
     .where(and(eq(schema.checkins.regionId, regionId), eq(schema.checkins.deviceId, deviceId), gte(schema.checkins.checkedInAt, since)))
@@ -77,13 +81,13 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
     if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
     const r = input.data;
 
-    const existing = db.select().from(schema.refills).where(eq(schema.refills.clientId, r.clientId)).get();
+    const existing = await db.select().from(schema.refills).where(eq(schema.refills.clientId, r.clientId)).get();
     if (existing) {
       if (existing.deviceId !== deviceId) return c.json({ error: 'client_id_conflict' }, 409);
       return c.json({ accepted: existing.accepted, reason: existing.reason, poiId: existing.poiId, duplicate: true });
     }
 
-    const station = regions.findStationByToken(regionId, r.qrToken, db);
+    const station = await regions.findStationByToken(regionId, r.qrToken, db);
     const scannedMs = new Date(r.scannedAt).getTime();
     let reason: RefillRejectReason | null = null;
 
@@ -103,8 +107,10 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
       const cooldownMs = region.rules.refillCooldownMinutes * 60_000;
       const cooldownStart = new Date(scannedMs - cooldownMs).toISOString();
       const cooldownEnd = new Date(scannedMs + cooldownMs).toISOString();
-      const recentHere = db
-        .select({ n: sql<number>`count(*)` })
+      const recentHere =
+        (
+          await db
+            .select({ n: sql<number>`count(*)` })
         .from(schema.refills)
         .where(
           and(
@@ -116,22 +122,27 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
             lte(schema.refills.scannedAt, cooldownEnd),
           ),
         )
-        .get()?.n ?? 0;
+        .get()
+        )?.n ?? 0;
       if (recentHere > 0) reason = 'cooldown';
     }
     if (!reason) {
       const dayStart = new Date(scannedMs - 86_400_000).toISOString();
-      const today = db
-        .select({ n: sql<number>`count(*)` })
+      const today =
+        (
+          await db
+            .select({ n: sql<number>`count(*)` })
         .from(schema.refills)
         .where(
           and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true), gte(schema.refills.scannedAt, dayStart)),
         )
-        .get()?.n ?? 0;
+        .get()
+        )?.n ?? 0;
       if (today >= region.rules.dailyRefillCap) reason = 'daily_cap';
     }
 
-    db.insert(schema.refills)
+    await db
+      .insert(schema.refills)
       .values({
         clientId: r.clientId,
         regionId,
@@ -160,7 +171,7 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
     if (!pointInArea(ci.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
     if (new Date(ci.checkedInAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'in_future' }, 422);
 
-    const res = db
+    const res = await db
       .insert(schema.checkins)
       .values({
         clientId: ci.clientId,
@@ -174,25 +185,27 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
       })
       .onConflictDoNothing()
       .run();
-    return c.json({ clientId: ci.clientId, duplicate: res.changes === 0 }, res.changes ? 201 : 200);
+    const stored = changes(res) > 0;
+    return c.json({ clientId: ci.clientId, duplicate: !stored }, stored ? 201 : 200);
   });
 
   /* ----------------------------- summary --------------------------- */
 
-  app.get('/:regionId/me', device, (c) => {
+  app.get('/:regionId/me', device, async (c) => {
     const regionId = c.req.param('regionId');
     const deviceId = c.get('deviceId');
     const region = regions.view(regionId)!;
-    const totals = ledger(db, regionId, deviceId);
+    const totals = await ledger(db, regionId, deviceId);
     const titles = new Map(region.rewards.map((r) => [r.id, r]));
 
-    const claims: RewardClaim[] = db
-      .select()
-      .from(schema.claims)
-      .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.deviceId, deviceId)))
-      .orderBy(desc(schema.claims.claimedAt))
-      .all()
-      .map((cl) => ({
+    const claims: RewardClaim[] = (
+      await db
+        .select()
+        .from(schema.claims)
+        .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.deviceId, deviceId)))
+        .orderBy(desc(schema.claims.claimedAt))
+        .all()
+    ).map((cl) => ({
         id: cl.id,
         rewardId: cl.rewardId,
         title: titles.get(cl.rewardId)?.title ?? { en: cl.rewardId },
@@ -203,14 +216,15 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
         test: cl.test,
       }));
 
-    const submissions: SubmissionSummary[] = db
-      .select()
-      .from(schema.submissions)
-      .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId)))
-      .orderBy(desc(schema.submissions.receivedAt))
-      .limit(20)
-      .all()
-      .map((s) => {
+    const submissions: SubmissionSummary[] = (
+      await db
+        .select()
+        .from(schema.submissions)
+        .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.deviceId, deviceId)))
+        .orderBy(desc(schema.submissions.receivedAt))
+        .limit(20)
+        .all()
+    ).map((s) => {
         const result = s.result ? (JSON.parse(s.result) as { litter?: SubmissionSummary['litter'] }) : null;
         return {
           id: s.id,
@@ -224,7 +238,7 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
         };
       });
 
-    const refillRows = db
+    const refillRows = await db
       .select({ clientId: schema.refills.clientId, poiId: schema.refills.poiId, scannedAt: schema.refills.scannedAt })
       .from(schema.refills)
       .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.deviceId, deviceId), eq(schema.refills.accepted, true)))
@@ -232,7 +246,7 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
       .limit(20)
       .all();
 
-    const ci = latestCheckin(db, regionId, deviceId);
+    const ci = await latestCheckin(db, regionId, deviceId);
     const summary: MySummary = {
       regionId,
       ...totals,
@@ -261,10 +275,12 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
     if (!reward) return c.json({ error: 'reward_not_found' }, 404);
     if (reward.kind === 'badge') return c.json({ error: 'badges_are_automatic' }, 422);
 
-    const outcome = db.transaction((tx) => {
-      const existing = tx.select().from(schema.claims).where(eq(schema.claims.clientId, input.data.clientId)).get();
+    // D1 has no interactive transactions, so this is check-then-insert. The unique client id stops
+    // replays; two different claims racing within milliseconds could both pass the balance check.
+    const outcome = await (async () => {
+      const existing = await db.select().from(schema.claims).where(eq(schema.claims.clientId, input.data.clientId)).get();
       if (existing) return existing.deviceId === deviceId ? { claim: existing, duplicate: true } : { error: 'client_id_conflict' as const };
-      const { balance } = ledger(tx as unknown as Db, regionId, deviceId);
+      const { balance } = await ledger(db, regionId, deviceId);
       if (balance.bottlesSaved < reward.cost.bottlesSaved || balance.cleanCampsites < reward.cost.cleanCampsites) {
         return { error: 'insufficient_balance' as const };
       }
@@ -281,9 +297,9 @@ export function activityRoutes({ config, db, regions }: AppDeps) {
         redeemedAt: null,
         test: !profile.rewardsAreReal,
       };
-      tx.insert(schema.claims).values(claim).run();
+      await db.insert(schema.claims).values(claim).run();
       return { claim, duplicate: false };
-    });
+    })();
 
     if ('error' in outcome) return c.json({ error: outcome.error }, outcome.error === 'client_id_conflict' ? 409 : 422);
     return c.json({ code: outcome.claim.code, id: outcome.claim.id, duplicate: outcome.duplicate }, outcome.duplicate ? 200 : 201);

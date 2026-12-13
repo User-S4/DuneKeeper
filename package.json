@@ -17,7 +17,8 @@
     "eval": "npm run eval -w @app/api --",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "check:leaks": "node scripts/check-leaks.mjs"
+    "check:leaks": "node scripts/check-leaks.mjs",
+    "cf:dev": "npm run build && wrangler d1 migrations apply dunekeeper --local && wrangler dev --local"
   },
   "engines": {
     "node": ">=22.12"
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }

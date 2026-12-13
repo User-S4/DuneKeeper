@@ -17,7 +17,8 @@ import { parseArgs } from 'node:util';
 import sharp from 'sharp';
 import { EVAL_LABELS, LAB_MAX_FRAMES, VISION_PROVIDER_IDS, isEvalLabel, type EvalLabel, type LabFrame, type VisionProviderId } from '@app/shared';
 import { createVisionProvider } from '@app/vlm';
-import { REPO_ROOT, loadConfig } from '../src/config';
+import { loadConfig } from '../src/config';
+import { REPO_ROOT } from '../src/node-env';
 import { actualLabel, renderReport, scoreEval, type EvalCase } from '../src/eval/score';
 import { runLab } from '../src/verification/lab';
 
@@ -94,7 +95,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number
 }
 
 async function main() {
-  const config = loadConfig();
+  const config = loadConfig(process.env);
   const root = resolve(REPO_ROOT, args.dir!);
   if (!existsSync(root)) {
     console.error(`[eval] dataset folder not found: ${root}\nCreate it with sub-folders named ${EVAL_LABELS.join(', ')}.`);

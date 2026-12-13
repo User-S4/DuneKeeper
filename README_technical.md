@@ -1,8 +1,8 @@
 # DuneKeeper: technical guide
 
-Setup, architecture, configuration and testing for DuneKeeper. For what the app does and the problem it solves, see [README.md](README.md). To run, view and test the app yourself (screens, routes, profiles), see [docs/dev-guide.md](docs/dev-guide.md).
+Setup, architecture, configuration and testing for DuneKeeper. For what the app does and the problem it solves, see [README.md](README.md). To run, view and test the app yourself (screens, routes, profiles), see [docs/dev-guide.md](docs/dev-guide.md). To deploy on Cloudflare, see [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md).
 
-DuneKeeper is an offline-first progressive web app (PWA) with a Node API:
+DuneKeeper is an offline-first progressive web app (PWA) with a Hono API. Deployed, it runs as one Cloudflare Worker with a D1 database; locally, the same API runs on Node with SQLite:
 
 - **Refill instead of buy:** map of refill points and bins (MapLibre), refills logged by scanning station QR codes, with a geofence, a cooldown and a daily cap.
 - **Leave it clean:** a guided 360° camera scan, checked by a rule-based verification pipeline and then a vision model.
@@ -12,7 +12,8 @@ DuneKeeper is an offline-first progressive web app (PWA) with a Node API:
 
 ```
 apps/web         React + Vite PWA
-apps/api         Node API (Hono + SQLite)
+apps/api         API (Hono): worker.ts for Cloudflare (D1), index.ts for local Node (SQLite)
+apps/api/migrations  D1 schema, kept in step with src/db/schema.ts by a test
 packages/shared  Types, schemas, profiles, geo helpers
 packages/vlm     Vision providers: mock, anthropic, openai, gemini
 regions/         Public region packs (synthetic demo data only)
@@ -57,7 +58,7 @@ Set `VLM_PROVIDER` to `mock`, `anthropic`, `openai` or `gemini`, plus the matchi
 
 1. **Arrival check-in:** the camper checks in where they set up camp.
 2. **Departure scan:** one guided 360° turn with the phone upright and tilted down, so each photo shows the ground and the horizon. An arrow, a speed gauge and a tilt guide keep every scan the same shape; turning too fast, tilting too far or stopping asks the camper to start again. The app keeps the sharpest frame at every 30° (12 downsized JPEGs), stamped with time, turn angle, tilt, heading and GPS. Camper scans never accept gallery photos or files. Phones without a gyroscope are guided by the compass; with neither, the app captures on a timer and the case goes to staff review. Details: [docs/guided-scan.md](docs/guided-scan.md).
-3. **Offline queue:** scans, refills, check-ins and status reports are stored on the device and sent in order once there is signal.
+3. **Offline queue:** scans, refills, check-ins and status reports are stored on the device and sent in order once there is signal. A scan is sent as its details first, then one photo per request, so a weak signal only ever resends one photo and an interrupted upload resumes where it stopped.
 4. **Rules first:** deterministic checks run before any model call:
    - enough frames, timestamps consistent, sync delay within limit
    - check-in present, minimum stay since check-in
@@ -65,9 +66,9 @@ Set `VLM_PROVIDER` to `mock`, `anthropic`, `openai` or `gemini`, plus the matchi
    - compass sweep wide enough
    - frame size sane, no duplicate or re-used frames, daily limit not exceeded
 
-   A failed hard rule rejects the scan without calling the model.
-5. **Vision model:** each frame gets a structured answer: is it a campsite, image quality, and litter by category. The answer is validated against a schema.
-6. **Aggregation:** litter is estimated as the highest count per category in any single frame (frames overlap, so counts are not summed). The result is one of:
+   The hard rules run on the scan's details before any photo is uploaded; a failure rejects the scan without uploading photos or calling the model. Rules that need the image bytes (size, duplicates, re-use) run once the photos are in.
+5. **Vision model:** each photo is analysed as soon as it arrives: is it a campsite, image quality, and litter by category. The answer is validated against a schema. If the main provider fails, the backup provider (`VLM_FALLBACK_PROVIDER`) gets that photo; if both are down, a once-a-minute sweep retries it, and after 3 tries the scan goes to staff review.
+6. **Aggregation:** once the last photo is analysed, litter is estimated as the highest count per category in any single frame (frames overlap, so counts are not summed). The result is one of:
    - **Verified** (safe for camels)
    - **Needs cleanup** (almost / not safe)
    - **Needs review:** frames are ambiguous or a soft rule failed

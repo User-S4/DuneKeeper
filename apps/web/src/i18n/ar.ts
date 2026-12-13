@@ -112,6 +112,7 @@ export const ar: Messages = {
     waitingUpload: 'بانتظار الإشارة لرفع المسح.',
     mockVision: 'إعداد تجريبي: لا يوجد نموذج ذكاء اصطناعي متصل، لذا لا تعكس النتائج صورك. اضبط مزوّد رؤية حقيقيًا على الخادم.',
     uploading: 'جارٍ رفع المسح…',
+    uploadingProgress: 'جارٍ رفع الصورة {{done}} من {{total}}…',
     uploadingMany: 'جارٍ رفع {{count}} عمليات مسح…',
     retrying: 'توقّف الرفع مؤقتًا: {{reason}}. ستتم المحاولة مجددًا تلقائيًا.',
     tryNow: 'حاول الآن',
@@ -236,6 +237,7 @@ export const ar: Messages = {
     vision_output_invalid: 'تعذّر على الفحص الآلي قراءة بعض الصور.',
     vision_unavailable: 'الفحص الآلي غير متاح.',
     region_unavailable: 'هذه المنطقة لم تعد متاحة.',
+    upload_incomplete: 'لم تصل كل الصور. يرجى المسح مرة أخرى.',
     check: {
       frame_count: 'عدد الصور غير كافٍ.',
       camera_source: 'يجب أن تكون الصور من الكاميرا المباشرة.',

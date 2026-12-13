@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import { PROFILES, type ProfileId, type ProfileSettings, type SimScenario } from '@app/shared';
 import { MockVisionProvider, type VisionProvider } from '@app/vlm';
 import { createApp } from './app';
-import { REPO_ROOT, type AppConfig } from './config';
-import { openDb } from './db';
+import type { AppConfig } from './config';
+import { openDb } from './db/node';
+import { REPO_ROOT } from './node-env';
+import { loadRegionDirs } from './regions/load-dirs';
 import { RegionRegistry } from './regions/registry';
-import { VerificationRunner } from './verification/runner';
+import { sweep } from './verification/pipeline';
 
 export const DEVICE = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
 export const DEVICE_2 = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d';
@@ -50,12 +52,26 @@ export function makeTestApp(
     staffToken: opts.staffToken,
   };
   const regions = new RegionRegistry(profile, () => {});
-  regions.load(config.regionDirs, REPO_ROOT);
+  loadRegionDirs(regions, config.regionDirs, REPO_ROOT);
   const db = openDb(':memory:');
   const vision = opts.vision ?? new MockVisionProvider({ latencyMs: 0, honourHints: profileId === 'sim' });
-  const runner = new VerificationRunner({ config, db, regions, vision }, { log: () => {} });
-  const app = createApp({ config, db, regions, vision, runner });
-  return { app, db, runner, regions, config };
+  const deps = { config, db, regions, vision };
+  // Background work (photo analysis) is tracked so tests can wait for it.
+  const pending = new Set<Promise<unknown>>();
+  const app = createApp({
+    ...deps,
+    defer: (_c, task) => {
+      const p = task.catch(() => {}).finally(() => pending.delete(p));
+      pending.add(p);
+    },
+  });
+  /** Resolves when no background work is left. */
+  const idle = async () => {
+    while (pending.size) await Promise.all([...pending]);
+  };
+  /** One run of the every-minute housekeeping, as if `minutesLater` had passed. */
+  const runSweep = (minutesLater = 0) => sweep(deps, Date.now() + minutesLater * 60_000);
+  return { app, db, regions, config, idle, runSweep };
 }
 
 export type TestApp = ReturnType<typeof makeTestApp>;

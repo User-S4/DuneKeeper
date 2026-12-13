@@ -1,14 +1,7 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { PROFILE_IDS, PROFILES, VISION_PROVIDER_IDS, type ProfileSettings } from '@app/shared';
 
-export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-
-const envFile = resolve(REPO_ROOT, '.env');
-if (existsSync(envFile)) process.loadEnvFile(envFile);
-
+// Pure on purpose: the Worker passes its bindings in, local dev passes process.env (see node-env.ts).
 const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
 
 const EnvSchema = z.object({
@@ -35,7 +28,9 @@ const EnvSchema = z.object({
 export interface AppConfig {
   profile: ProfileSettings;
   port: number;
+  /** Local dev only: SQLite file, relative to the repo root. */
   dbPath: string;
+  /** Local dev only: region pack folders, relative to the repo root. */
   regionDirs: string[];
   vision: {
     provider: z.infer<typeof EnvSchema>['VLM_PROVIDER'];
@@ -52,7 +47,7 @@ export interface AppConfig {
   staffToken?: string;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const parsed = EnvSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(`Invalid environment:\n${z.prettifyError(parsed.error)}`);
@@ -85,11 +80,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     profile,
     port: e.PORT,
-    dbPath: resolve(REPO_ROOT, e.DB_PATH),
+    dbPath: e.DB_PATH,
     regionDirs: e.REGION_DIRS.split(',')
       .map((d) => d.trim())
-      .filter(Boolean)
-      .map((d) => resolve(REPO_ROOT, d)),
+      .filter(Boolean),
     vision: {
       provider: e.VLM_PROVIDER,
       model: e.VLM_MODEL ?? (e.VLM_PROVIDER === 'mock' ? undefined : { anthropic: e.VLM_MODEL_ANTHROPIC, openai: e.VLM_MODEL_OPENAI, gemini: e.VLM_MODEL_GEMINI }[e.VLM_PROVIDER]),

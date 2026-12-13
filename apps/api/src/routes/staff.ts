@@ -5,7 +5,7 @@ import { createMiddleware } from 'hono/factory';
 import { LabAnalyzeInputSchema, RedeemInputSchema, ReviewDecisionSchema, type ScanMeta, type VerificationResult } from '@app/shared';
 import { bodyLimit } from 'hono/body-limit';
 import { LabProviders, runLab } from '../verification/lab';
-import { schema } from '../db';
+import { atomic, changes, schema } from '../db';
 import type { AppDeps, AppEnv } from '../context';
 import { listPois } from '../regions/pois';
 
@@ -60,50 +60,53 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
 
   /* ----------------------------- stats ----------------------------- */
 
-  app.get('/:regionId/stats', (c) => {
+  app.get('/:regionId/stats', async (c) => {
     const regionId = c.req.param('regionId');
     const region = regions.view(regionId);
     if (!region) return c.json({ error: 'region_not_found' }, 404);
 
-    const count = (q: { get: () => { n: number } | undefined }) => q.get()?.n ?? 0;
+    const count = async (q: { get: () => unknown }) => ((await q.get()) as { n: number } | undefined)?.n ?? 0;
     const n = sql<number>`count(*)`;
 
-    const refillsAccepted = count(
+    const refillsAccepted = await count(
       db.select({ n }).from(schema.refills).where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.accepted, true))),
     );
-    const refillsRejected = count(
+    const refillsRejected = await count(
       db.select({ n }).from(schema.refills).where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.accepted, false))),
     );
-    const checkins = count(db.select({ n }).from(schema.checkins).where(eq(schema.checkins.regionId, regionId)));
-    const reports = count(db.select({ n }).from(schema.poiReports).where(eq(schema.poiReports.regionId, regionId)));
+    const checkins = await count(db.select({ n }).from(schema.checkins).where(eq(schema.checkins.regionId, regionId)));
+    const reports = await count(db.select({ n }).from(schema.poiReports).where(eq(schema.poiReports.regionId, regionId)));
     const byStatus = Object.fromEntries(
-      db
-        .select({ status: schema.submissions.status, n })
-        .from(schema.submissions)
-        .where(eq(schema.submissions.regionId, regionId))
-        .groupBy(schema.submissions.status)
-        .all()
-        .map((r) => [r.status, r.n]),
+      (
+        await db
+          .select({ status: schema.submissions.status, n })
+          .from(schema.submissions)
+          .where(eq(schema.submissions.regionId, regionId))
+          .groupBy(schema.submissions.status)
+          .all()
+      ).map((r) => [r.status, r.n]),
     ) as Record<string, number>;
     const litterFound =
-      db
-        .select({ s: sql<number>`coalesce(sum(litter_total), 0)` })
-        .from(schema.submissions)
-        .where(eq(schema.submissions.regionId, regionId))
-        .get()?.s ?? 0;
-    const claimsTotal = count(db.select({ n }).from(schema.claims).where(eq(schema.claims.regionId, regionId)));
-    const claimsRedeemed = count(
+      (
+        await db
+          .select({ s: sql<number>`coalesce(sum(litter_total), 0)` })
+          .from(schema.submissions)
+          .where(eq(schema.submissions.regionId, regionId))
+          .get()
+      )?.s ?? 0;
+    const claimsTotal = await count(db.select({ n }).from(schema.claims).where(eq(schema.claims.regionId, regionId)));
+    const claimsRedeemed = await count(
       db.select({ n }).from(schema.claims).where(and(eq(schema.claims.regionId, regionId), sql`${schema.claims.redeemedAt} IS NOT NULL`)),
     );
 
     const since = new Date(Date.now() - DAILY_WINDOW_DAYS * 86_400_000).toISOString();
-    const dailyRefills = db
+    const dailyRefills = await db
       .select({ day: sql<string>`substr(scanned_at, 1, 10)`, n })
       .from(schema.refills)
       .where(and(eq(schema.refills.regionId, regionId), eq(schema.refills.accepted, true), gte(schema.refills.scannedAt, since)))
       .groupBy(sql`substr(scanned_at, 1, 10)`)
       .all();
-    const dailySubs = db
+    const dailySubs = await db
       .select({ day: sql<string>`substr(received_at, 1, 10)`, status: schema.submissions.status, n })
       .from(schema.submissions)
       .where(and(eq(schema.submissions.regionId, regionId), gte(schema.submissions.receivedAt, since)))
@@ -121,12 +124,12 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
     }
 
     // Hotspots: campsites where litter was found, weighted by item count, plus bins reported full.
-    const litterSites = db
+    const litterSites = await db
       .select({ lng: schema.submissions.lng, lat: schema.submissions.lat, w: schema.submissions.litterTotal })
       .from(schema.submissions)
       .where(and(eq(schema.submissions.regionId, regionId), sql`litter_total > 0`, sql`lng IS NOT NULL`))
       .all();
-    const pois = listPois(db, regions, regionId);
+    const pois = await listPois(db, regions, regionId);
     const fullBins = pois.filter((p) => p.latestReport?.binFill === 'full' || p.latestReport?.binFill === 'overflowing');
     const hotspots = [
       ...litterSites.map((s) => ({ location: [s.lng!, s.lat!] as [number, number], weight: s.w ?? 1, kind: 'campsite_litter' as const })),
@@ -154,18 +157,19 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
 
   /* -------------------------- review queue ------------------------- */
 
-  app.get('/:regionId/review', (c) => {
+  app.get('/:regionId/review', async (c) => {
     const regionId = c.req.param('regionId');
-    const rows = db
+    // Each case carries its photos inline, so keep the page small (Worker CPU and response size).
+    const rows = await db
       .select()
       .from(schema.submissions)
       .where(and(eq(schema.submissions.regionId, regionId), eq(schema.submissions.status, 'needs_review')))
       .orderBy(asc(schema.submissions.receivedAt))
-      .limit(25)
+      .limit(10)
       .all();
     const ids = rows.map((r) => r.id);
     const frames = ids.length
-      ? db.select().from(schema.submissionFrames).where(inArray(schema.submissionFrames.submissionId, ids)).orderBy(asc(schema.submissionFrames.idx)).all()
+      ? await db.select().from(schema.submissionFrames).where(inArray(schema.submissionFrames.submissionId, ids)).orderBy(asc(schema.submissionFrames.idx)).all()
       : [];
     return c.json({
       items: rows.map((r) => ({
@@ -186,7 +190,7 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
     const id = c.req.param('id');
     const input = ReviewDecisionSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: 'invalid_body' }, 400);
-    const row = db.select().from(schema.submissions).where(eq(schema.submissions.id, id)).get();
+    const row = await db.select().from(schema.submissions).where(eq(schema.submissions.id, id)).get();
     if (!row) return c.json({ error: 'not_found' }, 404);
     if (row.status !== 'needs_review') return c.json({ error: 'not_in_review', status: row.status }, 409);
 
@@ -194,13 +198,13 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
     const status = decision === 'approve' ? 'verified' : decision === 'needs_cleanup' ? 'needs_cleanup' : 'rejected';
     const rating = decision === 'approve' ? 'camel_safe' : decision === 'needs_cleanup' ? (row.rating ?? 'almost') : null;
     const reasons = [`staff:${decision}`];
-    db.transaction((tx) => {
-      tx.update(schema.submissions)
+    await atomic(db, [
+      db
+        .update(schema.submissions)
         .set({ status, rating, reasons: JSON.stringify(reasons), decidedAt: new Date().toISOString(), decidedBy: 'staff', reviewerNote: note ?? null })
-        .where(eq(schema.submissions.id, id))
-        .run();
-      tx.delete(schema.submissionFrames).where(eq(schema.submissionFrames.submissionId, id)).run();
-    });
+        .where(eq(schema.submissions.id, id)),
+      db.delete(schema.submissionFrames).where(eq(schema.submissionFrames.submissionId, id)),
+    ]);
     return c.json({ id, status, rating });
   });
 
@@ -213,7 +217,7 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
     const input = RedeemInputSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: 'invalid_body' }, 400);
     const code = input.data.code.trim().toUpperCase();
-    const claim = db
+    const claim = await db
       .select()
       .from(schema.claims)
       .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.code, code)))
@@ -223,24 +227,24 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
     const view = { code: claim.code, rewardId: claim.rewardId, title: reward?.title ?? { en: claim.rewardId }, test: claim.test, claimedAt: claim.claimedAt };
     if (claim.redeemedAt) return c.json({ error: 'already_redeemed', redeemedAt: claim.redeemedAt, claim: view }, 409);
     const redeemedAt = new Date().toISOString();
-    db.update(schema.claims).set({ redeemedAt }).where(eq(schema.claims.id, claim.id)).run();
+    await db.update(schema.claims).set({ redeemedAt }).where(eq(schema.claims.id, claim.id)).run();
     return c.json({ ...view, redeemedAt });
   });
 
   /* --------------------------- station codes ----------------------- */
 
   /** Tokens to print as QR codes on refill stations. Staff only: tokens are never sent to campers for live regions. */
-  app.get('/:regionId/station-codes', (c) => {
+  app.get('/:regionId/station-codes', async (c) => {
     const regionId = c.req.param('regionId');
     if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
-    const items = regions.refillStations(regionId, db).map((st) => ({ poiId: st.id, name: st.name, token: st.token, shortCode: st.shortCode }));
+    const items = (await regions.refillStations(regionId, db)).map((st) => ({ poiId: st.id, name: st.name, token: st.token, shortCode: st.shortCode }));
     return c.json({ items });
   });
 
   /* --------------------------- moderation -------------------------- */
 
-  app.get('/:regionId/community-pois', (c) => {
-    const rows = db
+  app.get('/:regionId/community-pois', async (c) => {
+    const rows = await db
       .select()
       .from(schema.communityPois)
       .where(eq(schema.communityPois.regionId, c.req.param('regionId')))
@@ -252,8 +256,8 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
   app.post('/community-pois/:id/hidden', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { hidden?: unknown } | null;
     if (typeof body?.hidden !== 'boolean') return c.json({ error: 'invalid_body' }, 400);
-    const res = db.update(schema.communityPois).set({ hidden: body.hidden }).where(eq(schema.communityPois.id, c.req.param('id'))).run();
-    return res.changes ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404);
+    const res = await db.update(schema.communityPois).set({ hidden: body.hidden }).where(eq(schema.communityPois.id, c.req.param('id'))).run();
+    return changes(res) ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404);
   });
 
   return app;

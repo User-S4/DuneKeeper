@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -16,9 +17,24 @@ const publicHosts = (loadEnv('production', REPO_ROOT, '').PUBLIC_HOSTS ?? '')
   .filter(Boolean);
 const ALLOWED_HOSTS = [...TUNNEL_HOSTS, ...publicHosts];
 
+/**
+ * The MediaPipe runtime used for on-device face blurring (src/privacy/blur.ts) is served from
+ * /mediapipe/wasm. It is copied from the installed package on every dev start and build, so the
+ * 15 MB binary never has to be committed.
+ */
+function copyMediapipeRuntime() {
+  const from = fileURLToPath(new URL('../../node_modules/@mediapipe/tasks-vision/wasm/', import.meta.url));
+  const to = fileURLToPath(new URL('./public/mediapipe/wasm/', import.meta.url));
+  mkdirSync(to, { recursive: true });
+  for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm']) {
+    if (existsSync(from + f)) copyFileSync(from + f, to + f);
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    { name: 'mediapipe-runtime', buildStart: copyMediapipeRuntime },
     {
       // Keep the brand in one place (brand.json) rather than hard-coding it in index.html.
       name: 'brand-html',
@@ -41,6 +57,8 @@ export default defineConfig({
       workbox: {
         // .mjs so the map's worker file is cached for offline use too.
         globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}'],
+        // The face-blur runtime is large: cached on first use (below) instead of on install.
+        globIgnores: ['mediapipe/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -50,6 +68,12 @@ export default defineConfig({
             handler: 'NetworkFirst',
             method: 'GET',
             options: { cacheName: 'api-data', networkTimeoutSeconds: 4, expiration: { maxEntries: 200, maxAgeSeconds: 7 * 86400 } },
+          },
+          {
+            // Face-blur runtime and model: fetched once (when the scan page opens), then served offline.
+            urlPattern: ({ url }) => url.pathname.startsWith('/mediapipe/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'mediapipe', expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] } },
           },
           {
             // Basemap styles, tiles, fonts and sprites from the tile host.

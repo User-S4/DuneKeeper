@@ -109,6 +109,7 @@ export const en = {
     statusTitle: 'Your scan',
     waitingUpload: 'Waiting for signal to upload your scan.',
     uploading: 'Uploading your scan…',
+    uploadingProgress: 'Uploading photo {{done}} of {{total}}…',
     uploadingMany: 'Uploading {{count}} scans…',
     retrying: 'Upload paused: {{reason}}. It will try again automatically.',
     tryNow: 'Try now',
@@ -235,6 +236,7 @@ export const en = {
     vision_output_invalid: 'The automatic check could not read some photos.',
     vision_unavailable: 'The automatic check was unavailable.',
     region_unavailable: 'This area is no longer available.',
+    upload_incomplete: 'Not all photos arrived. Please scan again.',
     check: {
       frame_count: 'Not enough photos.',
       camera_source: 'Photos must come from the live camera.',

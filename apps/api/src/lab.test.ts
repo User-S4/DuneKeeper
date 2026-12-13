@@ -88,7 +88,7 @@ describe('photo test (staff lab)', () => {
   it('never creates submissions', async () => {
     const t = labApp();
     await analyze(t, { frames: [frame('BOTTLE')] });
-    const n = t.db.select({ n: sql<number>`count(*)` }).from(schema.submissions).get()!.n;
+    const n = (await t.db.select({ n: sql<number>`count(*)` }).from(schema.submissions).get())!.n;
     expect(n).toBe(0);
   });
 });

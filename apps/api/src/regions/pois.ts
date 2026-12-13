@@ -13,7 +13,7 @@ const STATUS_FIELDS = ['water', 'temperature', 'queue', 'binFill'] as const;
  * field the newest fresh report that mentions it wins, so a "queue only" report does not
  * wipe out an earlier water-level report.
  */
-export function listPois(db: Db, regions: RegionRegistry, regionId: string): PoiView[] {
+export async function listPois(db: Db, regions: RegionRegistry, regionId: string): Promise<PoiView[]> {
   const pack = regions.getPack(regionId);
   const packPois: PoiView[] = (pack?.pois ?? []).map((p) => ({
     id: p.id,
@@ -26,15 +26,16 @@ export function listPois(db: Db, regions: RegionRegistry, regionId: string): Poi
     // Demo packs are synthetic, so their QR tokens are shown to let testers simulate a scan.
     ...(pack?.kind === 'demo' && p.qrToken ? { demoQrToken: p.qrToken } : {}),
   }));
-  const community: PoiView[] = db
-    .select()
-    .from(schema.communityPois)
-    .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.hidden, false)))
-    .all()
-    .map((c) => ({ id: c.id, type: c.type as PoiView['type'], name: { en: c.name }, location: [c.lng, c.lat], source: 'community' }));
+  const community: PoiView[] = (
+    await db
+      .select()
+      .from(schema.communityPois)
+      .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.hidden, false)))
+      .all()
+  ).map((c) => ({ id: c.id, type: c.type as PoiView['type'], name: { en: c.name }, location: [c.lng, c.lat], source: 'community' }));
 
   const since = new Date(Date.now() - REPORT_FRESH_HOURS * 3_600_000).toISOString();
-  const reports = db
+  const reports = await db
     .select()
     .from(schema.poiReports)
     .where(and(eq(schema.poiReports.regionId, regionId), gte(schema.poiReports.reportedAt, since)))

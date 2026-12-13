@@ -1,7 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { and, asc, eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
-import { basename, join, relative } from 'node:path';
 import {
   RegionPackSchema,
   RegionRulesSchema,
@@ -40,16 +38,12 @@ function fnv1a(s: string): number {
   return h >>> 0;
 }
 
-/** Directories whose name marks them as private (gitignored). Packs with real deployment data must live here. */
-const PRIVATE_DIR_NAMES = new Set(['regions.private']);
-
 const ADHOC_RADIUS_M = 30_000;
 const ADHOC_PREFIX = 'adhoc~';
 
 interface LoadedPack {
   pack: RegionPack;
   bbox: BBox;
-  dir: string;
 }
 
 export interface RegionResolution {
@@ -66,40 +60,33 @@ export class RegionRegistry {
     private readonly log: (msg: string) => void = console.log,
   ) {}
 
-  load(dirs: string[], repoRoot: string): void {
-    for (const dir of dirs) {
-      if (!existsSync(dir)) continue;
-      const isPrivateDir = PRIVATE_DIR_NAMES.has(basename(dir));
-      for (const name of readdirSync(dir)) {
-        const packDir = join(dir, name);
-        const file = join(packDir, 'region.json');
-        if (!statSync(packDir).isDirectory() || !existsSync(file)) continue;
-        const where = relative(repoRoot, file);
-        let raw: unknown;
-        try {
-          raw = JSON.parse(readFileSync(file, 'utf8'));
-        } catch (err) {
-          this.log(`[regions] skipping ${where}: invalid JSON (${(err as Error).message})`);
-          continue;
-        }
-        const parsed = RegionPackSchema.safeParse(raw);
-        if (!parsed.success) {
-          this.log(`[regions] skipping ${where}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
-          continue;
-        }
-        const pack = parsed.data;
-        if (pack.private && !isPrivateDir) {
-          this.log(`[regions] REFUSING ${where}: pack is marked private but sits in a tracked directory. Move it to regions.private/.`);
-          continue;
-        }
-        if (isPrivateDir) pack.private = true;
-        if (this.packs.has(pack.id)) {
-          this.log(`[regions] skipping ${where}: duplicate id "${pack.id}"`);
-          continue;
-        }
-        this.packs.set(pack.id, { pack, bbox: bboxOfArea(pack.boundary), dir: packDir });
-      }
+  /**
+   * Add one parsed region.json. `where` names its source for log messages; `fromPrivateSource`
+   * is true only for packs from a gitignored location (see load-dirs.ts), the one place a pack
+   * marked private may come from. Returns whether the pack was accepted.
+   */
+  addPack(raw: unknown, where: string, fromPrivateSource: boolean): boolean {
+    const parsed = RegionPackSchema.safeParse(raw);
+    if (!parsed.success) {
+      this.log(`[regions] skipping ${where}: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      return false;
     }
+    const pack = parsed.data;
+    if (pack.private && !fromPrivateSource) {
+      this.log(`[regions] REFUSING ${where}: pack is marked private but sits in a tracked directory. Move it to regions.private/.`);
+      return false;
+    }
+    if (fromPrivateSource) pack.private = true;
+    if (this.packs.has(pack.id)) {
+      this.log(`[regions] skipping ${where}: duplicate id "${pack.id}"`);
+      return false;
+    }
+    this.packs.set(pack.id, { pack, bbox: bboxOfArea(pack.boundary) });
+    return true;
+  }
+
+  /** Log what was loaded and what this profile can see. */
+  logLoaded(): void {
     const visible = this.visiblePacks().map((p) => p.pack.id);
     this.log(`[regions] loaded ${this.packs.size} pack(s); visible to profile "${this.profile.id}": ${visible.join(', ') || 'none'}`);
   }
@@ -143,13 +130,13 @@ export class RegionRegistry {
    * order (pack stations first, then community points by creation time) and a clash takes the next
    * free number, so adding a station never changes the code of an existing one.
    */
-  refillStations(regionId: string, db: Db): RefillStation[] {
+  async refillStations(regionId: string, db: Db): Promise<RefillStation[]> {
     const pack = this.getPack(regionId);
     const stations: Omit<RefillStation, 'shortCode'>[] = (pack?.pois ?? [])
       .filter((p) => p.type === 'refill_station' && p.qrToken)
       .map((p) => ({ id: p.id, token: p.qrToken as string, name: p.name, location: p.location }));
     if (this.profile.allowCommunityPoiCreation) {
-      const rows = db
+      const rows = await db
         .select()
         .from(schema.communityPois)
         .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.type, 'refill_station'), eq(schema.communityPois.hidden, false)))
@@ -167,9 +154,9 @@ export class RegionRegistry {
   }
 
   /** Find the refill station a scanned QR token, or a typed short code, belongs to. */
-  findStationByToken(regionId: string, token: string, db: Db): { id: string; location: LngLat } | null {
+  async findStationByToken(regionId: string, token: string, db: Db): Promise<{ id: string; location: LngLat } | null> {
     const code = token.trim();
-    const hit = this.refillStations(regionId, db).find((st) => st.token === code || st.shortCode === code);
+    const hit = (await this.refillStations(regionId, db)).find((st) => st.token === code || st.shortCode === code);
     return hit ? { id: hit.id, location: hit.location } : null;
   }
 

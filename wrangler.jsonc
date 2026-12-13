@@ -1,0 +1,44 @@
+// Cloudflare Worker: serves the web app (static assets) and the API (/api/*) from one address.
+// Deployed by Cloudflare Workers Builds from GitHub; see docs/deploy-cloudflare.md.
+// Secrets (GEMINI_API_KEY, ANTHROPIC_API_KEY, STAFF_TOKEN) are set in the dashboard, never here.
+// The custom domain is attached in the dashboard too, so it stays out of this public file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dunekeeper",
+  "main": "apps/api/src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The built web app. Requests for /api/* go to the Worker first; any other unknown path gets
+  // index.html so the app's own routes (/refill, /staff, ...) work on reload.
+  "assets": {
+    "directory": "apps/web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dunekeeper",
+      // From the dashboard: Storage & databases → D1 → dunekeeper → Database ID. Not a secret.
+      "database_id": "b2c12894-a309-4055-b525-fc9f18740483",
+      "migrations_dir": "apps/api/migrations"
+    }
+  ],
+
+  // Every minute: retry photo checks that failed during an AI outage, finish stuck scans, delete old photos.
+  "triggers": { "crons": ["* * * * *"] },
+
+  // Non-secret settings. Change here and push. Dashboard-only variables survive deploys (keep_vars).
+  "vars": {
+    "APP_PROFILE": "field",
+    "VLM_PROVIDER": "gemini",
+    "VLM_MODEL_GEMINI": "gemini-3.5-flash-lite",
+    "VLM_FALLBACK_PROVIDER": "anthropic",
+    "VLM_MODEL_ANTHROPIC": "claude-haiku-5-5"
+  },
+  "keep_vars": true,
+
+  "observability": { "enabled": true }
+}

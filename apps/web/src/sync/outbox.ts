@@ -1,5 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import type { CampsiteSubmissionInput, SubmissionStartResponse } from '@app/shared';
 import { ApiError, NetworkError, apiPost } from '../api/client';
+import { blurPeople } from '../privacy/blur';
 
 export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
 
@@ -71,6 +73,37 @@ async function remove(id: string): Promise<void> {
   else memoryFallback!.delete(id);
 }
 
+const OPEN = new Set(['queued', 'processing']);
+
+/**
+ * Upload a campsite scan: first its details (the server runs the hard rules on those), then each
+ * photo in its own request. Small requests survive a weak signal, and the server checks each photo
+ * as it arrives. Safe to repeat after an interruption: the server says which photos it already has.
+ */
+async function uploadScan(item: OutboxItem, onProgress: (done: number, total: number) => void): Promise<SubmissionStartResponse> {
+  const { frames, ...rest } = item.body as CampsiteSubmissionInput;
+  const start = await apiPost<SubmissionStartResponse>(item.path, { ...rest, frames: frames.map(({ imageBase64: _image, ...meta }) => meta) });
+  // Already decided, e.g. rejected on the details alone: no photos to send.
+  if (!OPEN.has(start.status)) return start;
+  const have = new Set(start.received);
+  onProgress(have.size, frames.length);
+  for (const [i, frame] of frames.entries()) {
+    if (have.has(i)) continue;
+    // Faces are blurred here, just before the photo leaves the phone (there is signal at this point,
+    // so the blur runtime can load if it was not cached yet).
+    const blurred = await blurPeople(frame.imageBase64, frame.mimeType);
+    const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, {
+      ...frame,
+      imageBase64: blurred.base64,
+      blurredRegions: blurred.regions,
+    });
+    have.add(i);
+    onProgress(have.size, frames.length);
+    if (!OPEN.has(r.status)) break;
+  }
+  return start;
+}
+
 /**
  * Durable queue of writes. Everything the camper does offline (reports, refills, check-ins,
  * campsite scans) goes here first and is sent in order when the network allows.
@@ -86,6 +119,8 @@ class Outbox {
   private again = false;
   private retryTimer: number | null = null;
   private failures = 0;
+  /** Photos sent so far for scans being uploaded, by outbox item id. */
+  private uploadProgress = new Map<string, { done: number; total: number }>();
   lastSyncAt: string | null = null;
   started = false;
 
@@ -112,6 +147,11 @@ class Outbox {
 
   snapshot(): OutboxItem[] {
     return this.items;
+  }
+
+  /** How far a scan upload has got, while it is being sent. */
+  progress(id: string): { done: number; total: number } | undefined {
+    return this.uploadProgress.get(id);
   }
 
   private emit() {
@@ -174,7 +214,14 @@ class Outbox {
     for (const item of await all()) {
       if (item.state !== 'pending') continue;
       try {
-        const response = await apiPost(item.path, item.body);
+        const response =
+          item.kind === 'submission'
+            ? await uploadScan(item, (done, total) => {
+                this.uploadProgress.set(item.id, { done, total });
+                this.emit();
+              })
+            : await apiPost(item.path, item.body);
+        this.uploadProgress.delete(item.id);
         await remove(item.id);
         this.failures = 0;
         this.notifyResult({ item, ok: true, response });

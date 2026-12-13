@@ -95,11 +95,18 @@ export const submissions = sqliteTable(
     captureMode: text('capture_mode'),
     /** JSON ScanMeta: how the scan went (turn, restarts, recoveries, start point). */
     scan: text('scan'),
+    /** Photos the phone said it will upload. Photos arrive one request each. */
+    frameCount: integer('frame_count'),
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
     reviewerNote: text('reviewer_note'),
   },
-  (t) => [uniqueIndex('submissions_client').on(t.clientId), index('submissions_region_status').on(t.regionId, t.status), index('submissions_device').on(t.regionId, t.deviceId)],
+  (t) => [
+    uniqueIndex('submissions_client').on(t.clientId),
+    index('submissions_region_status').on(t.regionId, t.status),
+    index('submissions_device').on(t.regionId, t.deviceId),
+    index('submissions_status').on(t.status, t.receivedAt),
+  ],
 );
 
 /** Image bytes are held only until verification (or staff review) finishes, then deleted. */
@@ -122,6 +129,16 @@ export const submissionFrames = sqliteTable(
     sharpness: real('sharpness'),
     bright: integer('bright', { mode: 'boolean' }),
     slot: integer('slot'),
+    /** Size and hash of the image, kept so the rules don't have to re-read the bytes. */
+    bytes: integer('bytes'),
+    sha256: text('sha256'),
+    /** JSON FrameAnalysis from the vision model; null until analysed or when analysis failed. */
+    analysis: text('analysis'),
+    analysisError: text('analysis_error'),
+    attempts: integer('attempts').notNull().default(0),
+    lastAttemptAt: text('last_attempt_at'),
+    /** Set once the frame is done: analysed, or given up on after repeated failures. */
+    analyzedAt: text('analyzed_at'),
   },
   (t) => [primaryKey({ columns: [t.submissionId, t.idx] })],
 );
@@ -230,6 +247,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   received_at TEXT NOT NULL,
   capture_mode TEXT,
   scan TEXT,
+  frame_count INTEGER,
   decided_at TEXT,
   decided_by TEXT,
   reviewer_note TEXT
@@ -237,6 +255,7 @@ CREATE TABLE IF NOT EXISTS submissions (
 CREATE UNIQUE INDEX IF NOT EXISTS submissions_client ON submissions(client_id);
 CREATE INDEX IF NOT EXISTS submissions_region_status ON submissions(region_id, status);
 CREATE INDEX IF NOT EXISTS submissions_device ON submissions(region_id, device_id);
+CREATE INDEX IF NOT EXISTS submissions_status ON submissions(status, received_at);
 
 CREATE TABLE IF NOT EXISTS submission_frames (
   submission_id TEXT NOT NULL,
@@ -254,6 +273,13 @@ CREATE TABLE IF NOT EXISTS submission_frames (
   sharpness REAL,
   bright INTEGER,
   slot INTEGER,
+  bytes INTEGER,
+  sha256 TEXT,
+  analysis TEXT,
+  analysis_error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_attempt_at TEXT,
+  analyzed_at TEXT,
   PRIMARY KEY (submission_id, idx)
 );
 
@@ -295,4 +321,12 @@ export const ADDED_COLUMNS: Array<{ table: string; column: string; type: string 
   { table: 'submission_frames', column: 'sharpness', type: 'REAL' },
   { table: 'submission_frames', column: 'bright', type: 'INTEGER' },
   { table: 'submission_frames', column: 'slot', type: 'INTEGER' },
+  { table: 'submissions', column: 'frame_count', type: 'INTEGER' },
+  { table: 'submission_frames', column: 'bytes', type: 'INTEGER' },
+  { table: 'submission_frames', column: 'sha256', type: 'TEXT' },
+  { table: 'submission_frames', column: 'analysis', type: 'TEXT' },
+  { table: 'submission_frames', column: 'analysis_error', type: 'TEXT' },
+  { table: 'submission_frames', column: 'attempts', type: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'submission_frames', column: 'last_attempt_at', type: 'TEXT' },
+  { table: 'submission_frames', column: 'analyzed_at', type: 'TEXT' },
 ];

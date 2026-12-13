@@ -11,11 +11,11 @@ async function submitAndWait(t: TestApp, body: unknown) {
   const res = await post(t, '/api/regions/demo-dunes/submissions', body);
   expect(res.status).toBe(202);
   const { id } = await json(res);
-  await t.runner.idle();
+  await t.idle();
   return json(await get(t, `/api/regions/demo-dunes/submissions/${id}`));
 }
 
-const frameCount = (t: TestApp) => t.db.select({ n: sql<number>`count(*)` }).from(schema.submissionFrames).get()!.n;
+const frameCount = async (t: TestApp) => (await t.db.select({ n: sql<number>`count(*)` }).from(schema.submissionFrames).get())!.n;
 
 describe('campsite verification end to end (sim)', () => {
   it('verifies a clean pan, awards the campsite and deletes the frames', async () => {
@@ -23,7 +23,7 @@ describe('campsite verification end to end (sim)', () => {
     const ci = await checkIn(t);
     const result = await submitAndWait(t, makeSubmission(ci, { scenario: 'clean' }));
     expect(result).toMatchObject({ status: 'verified', rating: 'camel_safe' });
-    expect(frameCount(t)).toBe(0);
+    expect(await frameCount(t)).toBe(0);
     const me = await json(await get(t, '/api/regions/demo-dunes/me'));
     expect(me.cleanCampsites).toBe(1);
     expect(me.badges.map((b: any) => b.rewardId)).toContain('badge-camel-guardian');
@@ -69,7 +69,7 @@ describe('campsite verification end to end (sim)', () => {
     const r = await submitAndWait(t, makeSubmission(ci, { scenario: 'clean', headings: [null, null, null, null, null] }));
     expect(r.status).toBe('needs_review');
     expect(r.reasons).toContain('check:heading_coverage');
-    expect(frameCount(t)).toBe(5);
+    expect(await frameCount(t)).toBe(5);
 
     const queue = await json(await t.app.request('/api/staff/demo-dunes/review'));
     expect(queue.items).toHaveLength(1);
@@ -77,7 +77,7 @@ describe('campsite verification end to end (sim)', () => {
 
     const decided = await json(await post(t, `/api/staff/submissions/${r.id}/decision`, { decision: 'approve' }));
     expect(decided).toMatchObject({ status: 'verified', rating: 'camel_safe' });
-    expect(frameCount(t)).toBe(0);
+    expect(await frameCount(t)).toBe(0);
   });
 
   it('rejects re-used frames', async () => {
@@ -105,7 +105,7 @@ describe('campsite verification end to end (sim)', () => {
     const ci = await checkIn(t, 'demo-dunes');
     const res = await post(t, '/api/regions/demo-dunes/submissions', makeSubmission(ci, { scenario: 'heavy_litter' }));
     const { id } = await json(res);
-    await t.runner.idle();
+    await t.idle();
     const out = await json(await get(t, `/api/regions/demo-dunes/submissions/${id}`));
     expect(out.reasons).toContain('check:camera_source');
   });
@@ -122,10 +122,17 @@ describe('campsite verification end to end (sim)', () => {
     const ci = await checkIn(t);
     const res = await post(t, '/api/regions/demo-dunes/submissions', makeSubmission(ci, { scenario: 'clean' }));
     const { id } = await json(res);
-    await t.runner.idle();
-    const row = t.db.select().from(schema.submissions).where(eq(schema.submissions.id, id)).get()!;
-    expect(row.status).toBe('queued');
-    t.runner.stop();
+    await t.idle();
+    const status = async () => (await t.db.select().from(schema.submissions).where(eq(schema.submissions.id, id)).get())!.status;
+    // Every photo failed once: the scan waits for the minute-by-minute retry instead of being judged.
+    expect(await status()).toBe('queued');
+    // A sweep right away does not retry yet (it waits a minute between tries)...
+    await t.runSweep(0);
+    expect(['queued', 'processing']).toContain(await status());
+    // ...and after the last allowed try the scan goes to staff review.
+    await t.runSweep(2);
+    await t.runSweep(4);
+    expect(await status()).toBe('needs_review');
   });
 });
 
