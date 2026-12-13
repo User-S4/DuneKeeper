@@ -1,9 +1,20 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import brand from '../../packages/shared/src/brand.json' with { type: 'json' };
 
 const API_TARGET = process.env.API_URL ?? 'http://localhost:8787';
+
+// Temporary tunnel hosts, plus your own domain(s) from PUBLIC_HOSTS in the repo-root .env
+// (comma-separated, e.g. app.example.com), so the domain itself never has to be committed.
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const TUNNEL_HOSTS = ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.pinggy.link', '.pinggy-free.link', '.pinggy.net'];
+const publicHosts = (loadEnv('production', REPO_ROOT, '').PUBLIC_HOSTS ?? '')
+  .split(',')
+  .map((h) => h.trim())
+  .filter(Boolean);
+const ALLOWED_HOSTS = [...TUNNEL_HOSTS, ...publicHosts];
 
 export default defineConfig({
   plugins: [
@@ -28,6 +39,8 @@ export default defineConfig({
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
       workbox: {
+        // .mjs so the map's worker file is cached for offline use too.
+        globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -53,11 +66,11 @@ export default defineConfig({
     port: 5173,
     host: true,
     // Lets a temporary HTTPS tunnel reach the dev server for testing on another device.
-    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.pinggy.link', '.pinggy-free.link', '.pinggy.net'],
+    allowedHosts: ALLOWED_HOSTS,
     proxy: { '/api': API_TARGET },
   },
   preview: {
-    allowedHosts: ['.trycloudflare.com', '.lhr.life', '.localhost.run', '.pinggy.link', '.pinggy-free.link', '.pinggy.net'],
+    allowedHosts: ALLOWED_HOSTS,
     proxy: { '/api': API_TARGET },
   },
 });

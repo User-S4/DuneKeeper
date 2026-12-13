@@ -79,6 +79,32 @@ describe('refills', () => {
     const r = await json(await post(t, '/api/regions/test-live/refills', refill(created.id, { location: [10.05, 10.05] })));
     expect(r.accepted).toBe(true);
   });
+
+  it('prints a three-digit code for each refill station, which can be typed instead of scanning', async () => {
+    const t = makeTestApp('field', { privDir });
+    const created = await json(
+      await post(t, '/api/regions/test-live/pois', {
+        clientId: crypto.randomUUID(),
+        type: 'refill_station',
+        name: 'Tanker',
+        location: [10.05, 10.05],
+        createdAt: new Date().toISOString(),
+      }),
+    );
+    const codes = (await json(await get(t, '/api/staff/test-live/station-codes'))).items as Array<{ poiId: string; token: string; shortCode: string }>;
+    expect(codes).toHaveLength(2);
+    for (const c of codes) expect(c.shortCode).toMatch(/^[1-9]\d{2}$/);
+    expect(new Set(codes.map((c) => c.shortCode)).size).toBe(2);
+    const mine = codes.find((c) => c.poiId === created.id)!;
+    expect(mine.token).toBe(created.id);
+    // Typing the short code logs a refill like the QR does, and the location check still applies.
+    expect((await json(await post(t, '/api/regions/test-live/refills', refill(mine.shortCode, { location: [10.2, 10.2] })))).reason).toBe('outside_station_geofence');
+    expect((await json(await post(t, '/api/regions/test-live/refills', refill(mine.shortCode, { location: [10.05, 10.05] })))).accepted).toBe(true);
+    // Adding another station doesn't change existing codes.
+    await post(t, '/api/regions/test-live/pois', { clientId: crypto.randomUUID(), type: 'refill_station', name: 'Second', location: [10.06, 10.06], createdAt: new Date().toISOString() });
+    const after = (await json(await get(t, '/api/staff/test-live/station-codes'))).items as Array<{ poiId: string; shortCode: string }>;
+    expect(after.find((c) => c.poiId === created.id)!.shortCode).toBe(mine.shortCode);
+  });
 });
 
 describe('check-ins', () => {

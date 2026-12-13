@@ -1,8 +1,8 @@
-# Camel Safe: technical guide
+# DuneKeeper: technical guide
 
-Setup, architecture, configuration and testing for Camel Safe. For what the app does and the problem it solves, see [README.md](README.md).
+Setup, architecture, configuration and testing for DuneKeeper. For what the app does and the problem it solves, see [README.md](README.md). To run, view and test the app yourself (screens, routes, profiles), see [docs/dev-guide.md](docs/dev-guide.md).
 
-Camel Safe is an offline-first progressive web app (PWA) with a Node API:
+DuneKeeper is an offline-first progressive web app (PWA) with a Node API:
 
 - **Refill instead of buy:** map of refill points and bins (MapLibre), refills logged by scanning station QR codes, with a geofence, a cooldown and a daily cap.
 - **Leave it clean:** a guided 360° camera scan, checked by a rule-based verification pipeline and then a vision model.

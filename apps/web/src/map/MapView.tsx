@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import './maplibreWorker';
 import type { LngLat, PoiType, PoiView, RegionView } from '@app/shared';
 import type { Fix } from '../location/sources';
 import { DEFAULT_STYLE_URL, POI_COLORS, POI_ORDER } from './poiStyle';

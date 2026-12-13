@@ -8,9 +8,14 @@ interface Item {
   poiId: string;
   name: { en: string; [k: string]: string };
   token: string;
+  /** Three digits printed under the QR, for typing when a browser can't scan codes. */
+  shortCode: string;
 }
 
-/** Printable QR codes for refill stations. Each encodes a URL, so any phone camera opens the app at the refill route. */
+/**
+ * Printable QR codes for refill stations. Each encodes a URL, so any phone camera opens the app at
+ * the refill route. A short code is printed underneath for typing into the refill page instead.
+ */
 export function StationCodes({ items }: { items: Item[] }) {
   const { t, i18n } = useTranslation();
   const [svgs, setSvgs] = useState<Record<string, string>>({});
@@ -40,7 +45,10 @@ export function StationCodes({ items }: { items: Item[] }) {
             {/* QR SVG generated locally from our own URL; contains no user input. */}
             <div className="qr" dangerouslySetInnerHTML={{ __html: svgs[it.poiId] ?? '' }} />
             <strong>{localized(it.name, i18n.language)}</strong>
-            <code dir="ltr">{it.token}</code>
+            <span className="short-code-label">{t('staff.typeCode')}</span>
+            <code className="short-code" dir="ltr">
+              {it.shortCode}
+            </code>
           </li>
         ))}
       </ul>

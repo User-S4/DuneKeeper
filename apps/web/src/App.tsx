@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { BRAND } from '@app/shared';
 import { useActivity } from './activity/ActivityContext';
 import { LANGUAGES } from './i18n';
@@ -28,9 +28,11 @@ export function AppLayout() {
   const { pendingCount, failedCount, notices, dismiss } = useActivity();
   const online = useOnline();
   const nextLang = LANGUAGES.find((l) => l.code !== i18n.language) ?? LANGUAGES[0];
+  // The staff dashboard uses the full screen; the visitor app sits in a phone frame on large screens.
+  const wide = useLocation().pathname.startsWith('/staff');
 
   return (
-    <div className="app">
+    <div className={wide ? 'app app-wide' : 'app'}>
       <header className="topbar">
         <Link to="/" className="brand-link">
           <img src="/icon.svg" alt="" width={28} height={28} />

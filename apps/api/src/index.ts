@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { createVisionProvider } from '@app/vlm';
+import { FallbackVisionProvider, createVisionProvider } from '@app/vlm';
 import { createApp } from './app';
 import { REPO_ROOT, loadConfig } from './config';
 import { openDb } from './db';
@@ -13,13 +13,21 @@ const db = openDb(config.dbPath);
 const regions = new RegionRegistry(config.profile);
 regions.load(config.regionDirs, REPO_ROOT);
 
-const vision = await createVisionProvider({
+const primaryVision = await createVisionProvider({
   provider: config.vision.provider,
   model: config.vision.model,
   effort: config.vision.effort,
   apiKeys: config.vision.apiKeys,
   mock: { honourHints: config.profile.id === 'sim', latencyMs: 400 },
 });
+const fb = config.vision.fallback;
+const vision = fb
+  ? new FallbackVisionProvider(
+      primaryVision,
+      await createVisionProvider({ provider: fb.provider, model: fb.model, effort: config.vision.effort, apiKeys: config.vision.apiKeys }),
+    )
+  : primaryVision;
+console.log(`[api] vision: ${primaryVision.id}/${primaryVision.model}${vision instanceof FallbackVisionProvider ? `, backup ${vision.backup.id}/${vision.backup.model}` : ''}`);
 
 if (config.profile.id === 'production' && !config.staffToken) {
   console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is disabled.');

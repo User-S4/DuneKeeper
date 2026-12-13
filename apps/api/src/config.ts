@@ -18,6 +18,8 @@ const EnvSchema = z.object({
   REGION_DIRS: z.string().default('regions,regions.private'),
   VLM_PROVIDER: z.enum(VISION_PROVIDER_IDS).default('mock'),
   VLM_MODEL: z.preprocess(emptyToUndefined, z.string().optional()),
+  // Optional backup provider, used for a photo when the main provider fails.
+  VLM_FALLBACK_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['anthropic', 'openai', 'gemini']).optional()),
   // Optional per-provider models, so photo tests and evaluations can compare providers side by side.
   VLM_MODEL_ANTHROPIC: z.preprocess(emptyToUndefined, z.string().optional()),
   VLM_MODEL_OPENAI: z.preprocess(emptyToUndefined, z.string().optional()),
@@ -38,6 +40,8 @@ export interface AppConfig {
   vision: {
     provider: z.infer<typeof EnvSchema>['VLM_PROVIDER'];
     model?: string;
+    /** Backup provider and its model, tried when the main provider fails on a photo. */
+    fallback?: { provider: 'anthropic' | 'openai' | 'gemini'; model?: string };
     effort?: z.infer<typeof EnvSchema>['VLM_EFFORT'];
     apiKeys: { anthropic?: string; openai?: string; gemini?: string };
     /** Model per provider; the active provider's entry also honours VLM_MODEL. */
@@ -64,6 +68,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (e.VLM_PROVIDER !== 'mock' && !e[keyVar[e.VLM_PROVIDER]]) {
     throw new Error(`VLM_PROVIDER=${e.VLM_PROVIDER} needs ${keyVar[e.VLM_PROVIDER]} in .env.`);
   }
+  const fb = e.VLM_FALLBACK_PROVIDER;
+  if (fb) {
+    if (fb === e.VLM_PROVIDER) throw new Error('VLM_FALLBACK_PROVIDER must differ from VLM_PROVIDER.');
+    if (!e[keyVar[fb]]) throw new Error(`VLM_FALLBACK_PROVIDER=${fb} needs ${keyVar[fb]} in .env.`);
+  }
+  const models = {
+    anthropic: e.VLM_MODEL_ANTHROPIC ?? (e.VLM_PROVIDER === 'anthropic' ? e.VLM_MODEL : undefined),
+    openai: e.VLM_MODEL_OPENAI ?? (e.VLM_PROVIDER === 'openai' ? e.VLM_MODEL : undefined),
+    gemini: e.VLM_MODEL_GEMINI ?? (e.VLM_PROVIDER === 'gemini' ? e.VLM_MODEL : undefined),
+  };
+  if (fb && fb !== 'anthropic' && !models[fb]) {
+    throw new Error(`VLM_FALLBACK_PROVIDER=${fb} needs VLM_MODEL_${fb.toUpperCase()} in .env.`);
+  }
 
   return {
     profile,
@@ -76,11 +93,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     vision: {
       provider: e.VLM_PROVIDER,
       model: e.VLM_MODEL ?? (e.VLM_PROVIDER === 'mock' ? undefined : { anthropic: e.VLM_MODEL_ANTHROPIC, openai: e.VLM_MODEL_OPENAI, gemini: e.VLM_MODEL_GEMINI }[e.VLM_PROVIDER]),
-      models: {
-        anthropic: e.VLM_MODEL_ANTHROPIC ?? (e.VLM_PROVIDER === 'anthropic' ? e.VLM_MODEL : undefined),
-        openai: e.VLM_MODEL_OPENAI ?? (e.VLM_PROVIDER === 'openai' ? e.VLM_MODEL : undefined),
-        gemini: e.VLM_MODEL_GEMINI ?? (e.VLM_PROVIDER === 'gemini' ? e.VLM_MODEL : undefined),
-      },
+      models,
+      fallback: fb ? { provider: fb, model: models[fb] } : undefined,
       effort: e.VLM_EFFORT,
       apiKeys: { anthropic: e.ANTHROPIC_API_KEY, openai: e.OPENAI_API_KEY, gemini: e.GEMINI_API_KEY },
     },

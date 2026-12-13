@@ -181,6 +181,23 @@ describe('rules', () => {
     expect(failed(partial)).toContain('campsite_geofence:review');
   });
 
+  it('sends far-away frames to review, not rejection, when the GPS was imprecise', () => {
+    // An indoor check-in at ±131 m, then frames that read ~300 m away: the distance can't be trusted.
+    const i = base();
+    i.checkin = { ...i.checkin!, accuracy: 131 };
+    i.frames = i.frames.map((f) => ({ ...f, location: [-4.0088, 31.135] as [number, number], accuracy: 20 }));
+    expect(failed(i)).toContain('campsite_geofence:review');
+    expect(failed(i)).not.toContain('campsite_geofence:reject');
+  });
+
+  it('credits the check-in accuracy as well as the frame accuracy', () => {
+    // ~257 m away: beyond 200 m + 20 m frame credit, but within it once the check-in's ±45 m is added.
+    const i = base();
+    i.checkin = { ...i.checkin!, accuracy: 45 };
+    i.frames = i.frames.map((f) => ({ ...f, location: [-4.0093, 31.135] as [number, number], accuracy: 20 }));
+    expect(failed(i).some((c) => c.startsWith('campsite_geofence'))).toBe(false);
+  });
+
   it('rejects simulated cameras, stale syncs and duplicate frames', () => {
     const i = base();
     i.submission.cameraSource = 'simulated';

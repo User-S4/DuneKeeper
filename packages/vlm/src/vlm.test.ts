@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { MockVisionProvider, VisionOutputError, toFrameAnalysis } from './index';
+import { describe, expect, it, vi } from 'vitest';
+import { FallbackVisionProvider, MockVisionProvider, VisionOutputError, toFrameAnalysis } from './index';
 
 const frame = (data: string) => ({ imageBase64: data, mimeType: 'image/jpeg' as const });
 
@@ -42,5 +42,44 @@ describe('toFrameAnalysis', () => {
 
   it('rejects malformed output', () => {
     expect(() => toFrameAnalysis({ isCampsiteScene: 'yes' }, 'openai')).toThrow(VisionOutputError);
+  });
+});
+
+describe('FallbackVisionProvider', () => {
+  const frame = { imageBase64: 'AAAA', mimeType: 'image/jpeg' as const };
+  const ok = { isCampsiteScene: true, imageQuality: 'good' as const, litter: [], notes: '' };
+  const provider = (id: 'gemini' | 'anthropic', impl: () => Promise<typeof ok>) => ({ id, model: `${id}-m`, analyzeFrame: vi.fn(impl) });
+
+  it('uses the primary when it answers', async () => {
+    const primary = provider('gemini', async () => ok);
+    const backup = provider('anthropic', async () => ok);
+    const fb = new FallbackVisionProvider(primary, backup, () => {});
+    await expect(fb.analyzeFrame(frame)).resolves.toEqual(ok);
+    expect(backup.analyzeFrame).not.toHaveBeenCalled();
+    expect(fb.id).toBe('gemini');
+  });
+
+  it('sends the frame to the backup when the primary fails', async () => {
+    const primary = provider('gemini', async () => {
+      throw new Error('503 overloaded');
+    });
+    const backup = provider('anthropic', async () => ok);
+    const logs: string[] = [];
+    const fb = new FallbackVisionProvider(primary, backup, (m) => logs.push(m));
+    await expect(fb.analyzeFrame(frame)).resolves.toEqual(ok);
+    expect(backup.analyzeFrame).toHaveBeenCalledOnce();
+    expect(logs[0]).toContain('backup anthropic');
+  });
+
+  it('does not try the backup once the time limit has run out', async () => {
+    const ctrl = new AbortController();
+    const primary = provider('gemini', async () => {
+      ctrl.abort();
+      throw new Error('aborted');
+    });
+    const backup = provider('anthropic', async () => ok);
+    const fb = new FallbackVisionProvider(primary, backup, () => {});
+    await expect(fb.analyzeFrame(frame, { signal: ctrl.signal })).rejects.toThrow('aborted');
+    expect(backup.analyzeFrame).not.toHaveBeenCalled();
   });
 });

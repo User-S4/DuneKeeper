@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import '../map/maplibreWorker';
 import type { StaffStats } from '../api/client';
 import { DEFAULT_STYLE_URL } from '../map/poiStyle';
 

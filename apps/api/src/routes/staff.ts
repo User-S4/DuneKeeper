@@ -233,19 +233,8 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
   app.get('/:regionId/station-codes', (c) => {
     const regionId = c.req.param('regionId');
     if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
-    const pack = regions.getPack(regionId);
-    const packCodes = (pack?.pois ?? [])
-      .filter((p) => p.type === 'refill_station' && p.qrToken)
-      .map((p) => ({ poiId: p.id, name: p.name, token: p.qrToken as string }));
-    const communityCodes = config.profile.allowCommunityPoiCreation
-      ? db
-          .select()
-          .from(schema.communityPois)
-          .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.type, 'refill_station'), eq(schema.communityPois.hidden, false)))
-          .all()
-          .map((p) => ({ poiId: p.id, name: { en: p.name }, token: p.id }))
-      : [];
-    return c.json({ items: [...packCodes, ...communityCodes] });
+    const items = regions.refillStations(regionId, db).map((st) => ({ poiId: st.id, name: st.name, token: st.token, shortCode: st.shortCode }));
+    return c.json({ items });
   });
 
   /* --------------------------- moderation -------------------------- */

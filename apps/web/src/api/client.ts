@@ -104,7 +104,7 @@ export const staffApi = {
     staffRequest<RedeemResult>(`/${encodeURIComponent(regionId)}/redeem`, { method: 'POST', body: JSON.stringify({ code }) }),
   communityPois: (regionId: string) => staffRequest<{ items: CommunityPoiRow[] }>(`/${encodeURIComponent(regionId)}/community-pois`),
   stationCodes: (regionId: string) =>
-    staffRequest<{ items: Array<{ poiId: string; name: { en: string; [k: string]: string }; token: string }> }>(`/${encodeURIComponent(regionId)}/station-codes`),
+    staffRequest<{ items: Array<{ poiId: string; name: { en: string; [k: string]: string }; token: string; shortCode: string }> }>(`/${encodeURIComponent(regionId)}/station-codes`),
   setPoiHidden: (id: string, hidden: boolean) =>
     staffRequest<{ ok: boolean }>(`/community-pois/${encodeURIComponent(id)}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }),
 };

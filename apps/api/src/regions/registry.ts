@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
 import { basename, join, relative } from 'node:path';
 import {
@@ -11,10 +11,34 @@ import {
   pointInBBox,
   type BBox,
   type LngLat,
+  type LocalizedText,
   type ProfileSettings,
   type RegionPack,
   type RegionView,
 } from '@app/shared';
+
+export interface RefillStation {
+  id: string;
+  /** What the station's QR code carries. */
+  token: string;
+  /** Three-digit number printed under the QR, for typing by hand. */
+  shortCode: string;
+  name: LocalizedText;
+  location: LngLat;
+}
+
+const SHORT_CODE_MIN = 100;
+const SHORT_CODE_SPAN = 900;
+
+/** FNV-1a: a small, stable string hash. */
+function fnv1a(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
 
 /** Directories whose name marks them as private (gitignored). Packs with real deployment data must live here. */
 const PRIVATE_DIR_NAMES = new Set(['regions.private']);
@@ -109,21 +133,44 @@ export class RegionRegistry {
   }
 
   /**
-   * Find the refill station a scanned QR token belongs to. Pack stations match their printed
-   * qrToken. Where testers may add points, a community refill point's id also works as its
-   * token, so field tests can print their own codes.
+   * Every refill station in a region with the token its QR code carries and a short number
+   * printed under the QR, which campers can type when their browser can't scan codes.
+   *
+   * Pack stations use their printed qrToken. Where testers may add points, a community refill
+   * point's id is its token, so field tests can print their own codes.
+   *
+   * Short codes are three digits derived from the station id. Stations are numbered in a fixed
+   * order (pack stations first, then community points by creation time) and a clash takes the next
+   * free number, so adding a station never changes the code of an existing one.
    */
-  findStationByToken(regionId: string, token: string, db: Db): { id: string; location: LngLat } | null {
+  refillStations(regionId: string, db: Db): RefillStation[] {
     const pack = this.getPack(regionId);
-    const packHit = pack?.pois.find((p) => p.type === 'refill_station' && p.qrToken && p.qrToken === token);
-    if (packHit) return { id: packHit.id, location: packHit.location };
-    if (!this.profile.allowCommunityPoiCreation) return null;
-    const row = db
-      .select()
-      .from(schema.communityPois)
-      .where(and(eq(schema.communityPois.id, token), eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.type, 'refill_station')))
-      .get();
-    return row && !row.hidden ? { id: row.id, location: [row.lng, row.lat] } : null;
+    const stations: Omit<RefillStation, 'shortCode'>[] = (pack?.pois ?? [])
+      .filter((p) => p.type === 'refill_station' && p.qrToken)
+      .map((p) => ({ id: p.id, token: p.qrToken as string, name: p.name, location: p.location }));
+    if (this.profile.allowCommunityPoiCreation) {
+      const rows = db
+        .select()
+        .from(schema.communityPois)
+        .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.type, 'refill_station'), eq(schema.communityPois.hidden, false)))
+        .orderBy(asc(schema.communityPois.createdAt), asc(schema.communityPois.id))
+        .all();
+      for (const r of rows) stations.push({ id: r.id, token: r.id, name: { en: r.name }, location: [r.lng, r.lat] });
+    }
+    const used = new Set<string>();
+    return stations.map((st) => {
+      let n = SHORT_CODE_MIN + (fnv1a(st.id) % SHORT_CODE_SPAN);
+      for (let tries = 0; used.has(String(n)) && tries < SHORT_CODE_SPAN; tries++) n = SHORT_CODE_MIN + ((n - SHORT_CODE_MIN + 1) % SHORT_CODE_SPAN);
+      used.add(String(n));
+      return { ...st, shortCode: String(n) };
+    });
+  }
+
+  /** Find the refill station a scanned QR token, or a typed short code, belongs to. */
+  findStationByToken(regionId: string, token: string, db: Db): { id: string; location: LngLat } | null {
+    const code = token.trim();
+    const hit = this.refillStations(regionId, db).find((st) => st.token === code || st.shortCode === code);
+    return hit ? { id: hit.id, location: hit.location } : null;
   }
 
   /** Look up a region by id, including ad-hoc ids built from coordinates. */

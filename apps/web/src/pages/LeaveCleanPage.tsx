@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { DEFAULT_GUIDED_SCAN, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
+import { DEFAULT_GUIDED_SCAN, GOOD_FIX_ACCURACY_M, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
 import { paths } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
 import { SIM_CANVAS, SIM_SWEEPS, useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
 import { ScanGuide } from '../components/ScanGuide';
 import { ScanReadout } from '../components/ScanReadout';
+import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { useRuntime } from '../profile/RuntimeContext';
 import { outbox } from '../sync/outbox';
@@ -64,6 +65,8 @@ export function LeaveCleanPage() {
   }, [verifying, refreshSummary]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [checkinAnyway, setCheckinAnyway] = useState(false);
+  const weakFix = !!fix && fix.accuracy > GOOD_FIX_ACCURACY_M && !checkinAnyway;
   async function submit() {
     if (!regionId || !checkin || !capture.startedAt) return;
     setSubmitting(true);
@@ -194,9 +197,10 @@ export function LeaveCleanPage() {
         <section className="card">
           <h2>{t('clean.checkinTitle')}</h2>
           <p>{t('clean.checkinHint')}</p>
+          {fix && weakFix && <WeakGpsNotice accuracy={fix.accuracy} onUseAnyway={() => setCheckinAnyway(true)} />}
           <button
             className="btn primary big"
-            disabled={!fix}
+            disabled={!fix || weakFix}
             onClick={() => fix && void checkIn(fix.position, fix.accuracy).then(() => notify({ tone: 'ok', key: 'clean.checkedIn' }))}
           >
             {fix ? t('clean.checkinButton') : t('status.locating')}

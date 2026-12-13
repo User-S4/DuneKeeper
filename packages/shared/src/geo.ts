@@ -21,6 +21,12 @@ const toRad = (d: number) => (d * Math.PI) / 180;
 const toDeg = (r: number) => (r * 180) / Math.PI;
 
 /** Great-circle distance in metres. */
+/**
+ * A GPS fix within this accuracy (metres) is good enough to pin a campsite or a refill point.
+ * Indoors or under cover a phone often reports ±100 m or worse, from Wi-Fi positioning.
+ */
+export const GOOD_FIX_ACCURACY_M = 50;
+
 export function haversineMeters(a: LngLat, b: LngLat): number {
   const dLat = toRad(b[1] - a[1]);
   const dLng = toRad(b[0] - a[0]);

@@ -80,7 +80,7 @@ export const en = {
     queued: 'Refill saved. It will count once you have signal.',
     reason: {
       unknown_station: 'That code does not belong to a refill station here.',
-      outside_station_geofence: 'You need to be at the station to log a refill.',
+      outside_station_geofence: 'You need to be at the station to log a refill. If you are there, wait for a better GPS signal and try again.',
       location_required: 'Turn on location to log refills.',
       cooldown: 'Already logged at this station recently.',
       daily_cap: 'Daily refill limit reached. Thanks for refilling!',
@@ -328,10 +328,15 @@ export const en = {
       invalid_body: 'Check the code and try again.',
     },
     print: 'Print',
+    typeCode: 'Or type this code in the app:',
     noStations: 'No refill stations with codes.',
     noPoints: 'No points added by testers.',
     show: 'Show',
     hide: 'Hide',
+  },
+  gps: {
+    weak: 'Your GPS position is not precise yet (±{{m}} m). Step outside or wait a few seconds for a better signal.',
+    useAnyway: 'Use this position anyway',
   },
   debug: {
     title: 'Debug',

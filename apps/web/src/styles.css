@@ -115,6 +115,35 @@ button {
   height: 100dvh;
 }
 
+/*
+ * Phone frame. During early development the visitor app is designed for phones only, so on screens
+ * that are at least 600px in both directions (tablets, laptops) it is shown inside a phone-sized
+ * frame instead of stretching. Phones (portrait or landscape) get the full screen, no frame.
+ * The staff dashboard (.app-wide) keeps the full width.
+ */
+@media (min-width: 600px) and (min-height: 600px) {
+  body:has(.app:not(.app-wide)) {
+    display: grid;
+    place-items: center;
+    background: #3a3029;
+  }
+
+  .app:not(.app-wide) {
+    width: 430px;
+    height: min(932px, calc(100dvh - 48px));
+    border-radius: 28px;
+    overflow: hidden;
+    box-shadow: 0 0 0 10px #1b1511, 0 24px 60px rgb(0 0 0 / 0.45);
+    background: var(--bg);
+    /* Makes position: fixed children (toasts, overlays) stay inside the frame. */
+    transform: translateZ(0);
+  }
+
+  body:has(.app:not(.app-wide)) #root {
+    height: auto;
+  }
+}
+
 /* Pin each part to its row, so a missing banner never shifts the tab bar into the stretchy row. */
 .app > .topbar {
   grid-area: top;
@@ -218,7 +247,9 @@ button {
   inset: 0;
 }
 
-.map {
+/* Doubled class: MapLibre's own stylesheet sets .maplibregl-map { position: relative } and loads
+   after ours in the production build, which would collapse the map to zero height. */
+.map.map {
   position: absolute;
   inset: 0;
 }
@@ -1269,6 +1300,16 @@ button {
 .qr-grid .qr svg {
   width: 150px;
   height: 150px;
+}
+
+.qr-grid .short-code-label {
+  font-size: 0.75rem;
+  color: #555;
+}
+
+.qr-grid .short-code {
+  font: 700 1.8rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.15em;
 }
 
 @media print {

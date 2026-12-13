@@ -1,5 +1,5 @@
 import { VISION_PROVIDER_IDS, type LabFrame, type LabProviderOption, type LabResult, type ProfileSettings, type VisionProviderId } from '@app/shared';
-import { createVisionProvider, type VisionProvider } from '@app/vlm';
+import { FallbackVisionProvider, createVisionProvider, type VisionProvider } from '@app/vlm';
 import type { AppConfig } from '../config';
 import { aggregate } from './aggregate';
 import { analyzeFrames } from './pipeline';
@@ -15,11 +15,14 @@ export function labProfile(profile: ProfileSettings): ProfileSettings {
 /** Builds and caches one provider per id, so photo tests can compare every provider that has a key. */
 export class LabProviders {
   private cache = new Map<VisionProviderId, Promise<VisionProvider>>();
+  private readonly defaultVision: VisionProvider;
 
   constructor(
     private readonly config: AppConfig,
-    private readonly defaultVision: VisionProvider,
+    defaultVision: VisionProvider,
   ) {
+    // Photo tests compare providers one by one, so they use the main provider without its backup.
+    this.defaultVision = defaultVision instanceof FallbackVisionProvider ? defaultVision.primary : defaultVision;
     this.cache.set(defaultVision.id, Promise.resolve(defaultVision));
   }
 

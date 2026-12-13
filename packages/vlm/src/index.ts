@@ -5,6 +5,7 @@ import type { VisionProvider } from './types';
 export * from './types';
 export { FRAME_ANALYSIS_INSTRUCTIONS } from './prompt';
 export { MockVisionProvider } from './providers/mock';
+export { FallbackVisionProvider } from './fallback';
 
 export interface VisionConfig {
   provider: VisionProviderId;

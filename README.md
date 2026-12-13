@@ -1,8 +1,8 @@
-# Camel Safe
+# DuneKeeper
 
 **Refill, leave it clean, keep the camels safe.**
 
-Camel Safe is a mobile web app for people camping in the desert. It helps campers avoid single-use plastic, prove that their campsite is clean before they leave, and earn rewards for doing it.
+DuneKeeper is a mobile web app for people camping in the desert. It helps campers avoid single-use plastic, prove that their campsite is clean before they leave, and earn rewards for doing it.
 
 For setup, architecture and everything else technical, see [README_technical.md](README_technical.md).
 
@@ -20,9 +20,9 @@ The problem keeps happening because:
 - **Doing the right thing goes unnoticed.** Campers who clean up get no recognition or reward.
 - **There is no data.** Organisers don't know where litter builds up, so bins and clean-ups can't be targeted.
 
-## How Camel Safe helps
+## How DuneKeeper helps
 
-Instead of cleaning up after campers have gone, Camel Safe works at the two moments that matter: **when a camper gets water**, and **when they pack up and leave**.
+Instead of cleaning up after campers have gone, DuneKeeper works at the two moments that matter: **when a camper gets water**, and **when they pack up and leave**.
 
 ### Refill instead of buy
 
@@ -58,7 +58,7 @@ A staff dashboard shows bottles saved, campsites verified and a heat map of litt
 
 ## What makes it different
 
-- **Proof, not just reports.** Most litter apps let people report rubbish. Camel Safe proves a campsite is clean, which is what makes rewards possible.
+- **Proof, not just reports.** Most litter apps let people report rubbish. DuneKeeper proves a campsite is clean, which is what makes rewards possible.
 - **Hard to cheat.** Live camera only, location checked against the check-in point, a minimum stay, a full circle and duplicate-photo checks.
 - **Every scan has the same shape**, so results are fair and comparable.
 - **Plastic is tackled at both ends:** refills cut what comes in, and the scan cuts what is left behind.

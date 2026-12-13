@@ -78,7 +78,7 @@ export function RefillPage() {
       >
         <label className="field grow">
           <span>{t('refill.manualLabel')}</span>
-          <input value={manual} onChange={(e) => setManual(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <input value={manual} onChange={(e) => setManual(e.target.value)} inputMode="numeric" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </label>
         <button className="btn" type="submit" disabled={!parseStationToken(manual)}>
           {t('refill.manualSubmit')}
