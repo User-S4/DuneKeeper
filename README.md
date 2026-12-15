@@ -91,3 +91,27 @@ Still to do before a public launch:
 - **Test at real campsites**, in strong sun and weak signal, on several iPhone and Android models.
 - **Measure the AI on real desert photos.** Very small items, such as bottle caps and cigarette ends, are often missed from more than about 3 metres away.
 - **Agree on refill stations and rewards** with local partners.
+
+## Try every mode
+
+You can explore the whole app on your own computer, including the test settings and the staff dashboard. No password or API key is needed. It runs in a demo area with a simulated location, camera and AI, so nothing you do affects the online version.
+
+You need [Node.js](https://nodejs.org) 22.12 or newer. In a copy of this repository, run:
+
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+
+On Windows, use PowerShell. Instead of the last command, run `npm run dev:api` and `npm run dev:web` in two separate windows.
+
+Then open http://localhost:5173. The badge next to the logo shows the current mode, and tapping it lets you switch. Dev mode says it needs a password, but not when you run it this way.
+
+| Mode | What to try |
+| --- | --- |
+| **Production preview** | What campers see: the map, refills, check-in and rewards. The app opens in this mode. |
+| **Dev mode** | Under **Refill**, simulate scanning a station's code. Under **Leave clean**, check in, choose a scene such as "A little litter" or "Hazy / unclear", and start a simulated scan to see its result. |
+| **Staff dashboard** | Decide the "Hazy / unclear" scan in **Reviews**, add a station, or draw an area on the map and set its rewards. |
+
+The online version's dev mode and staff dashboard are protected by passwords. For access, contact the DuneKeeper team.

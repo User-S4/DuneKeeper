@@ -20,7 +20,8 @@ const ALLOWED_HOSTS = [...TUNNEL_HOSTS, ...publicHosts];
 /**
  * The MediaPipe runtime used for on-device face blurring (src/privacy/blur.ts) is served from
  * /mediapipe/wasm. It is copied from the installed package on every dev start and build, so the
- * 15 MB binary never has to be committed.
+ * 15 MB binary never has to be committed. This runs while the config loads: the dev server lists
+ * the public files before any build hook, and would not serve ones that appear later.
  */
 function copyMediapipeRuntime() {
   const from = fileURLToPath(new URL('../../node_modules/@mediapipe/tasks-vision/wasm/', import.meta.url));
@@ -31,10 +32,11 @@ function copyMediapipeRuntime() {
   }
 }
 
+copyMediapipeRuntime();
+
 export default defineConfig({
   plugins: [
     react(),
-    { name: 'mediapipe-runtime', buildStart: copyMediapipeRuntime },
     {
       // Keep the brand in one place (brand.json) rather than hard-coding it in index.html.
       name: 'brand-html',
