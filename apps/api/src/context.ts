@@ -1,7 +1,10 @@
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { DEV_SETTINGS_HEADER, decodeDevSettings, devAllowed, effectiveProfile, type DevSettings, type ProfileSettings } from '@app/shared';
+import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, decodeDevSettings, devAllowed, effectiveProfile, type DevLock, type DevSettings, type ProfileSettings } from '@app/shared';
+import type { AdminStore } from './admin/store';
+import type { AppConfig } from './config';
 import type { RegionRegistry } from './regions/registry';
+import { safeEqual } from './secrets';
 import type { PipelineDeps } from './verification/pipeline';
 import type { VisionPool } from './vision-setup';
 
@@ -10,6 +13,8 @@ export type AppEnv = {
     deviceId: string;
     /** Dev-mode settings sent with the request (always null on a production server). */
     dev: DevSettings | null;
+    /** The request may use dev mode: it carries the password, or this server needs none. */
+    devUnlocked: boolean;
     /** The profile this request is judged by: the server's, adjusted by dev mode. */
     profile: ProfileSettings;
   };
@@ -22,6 +27,8 @@ export type AppEnv = {
 export type Defer = (c: Context<AppEnv>, task: Promise<unknown>) => void;
 
 export interface AppDeps extends PipelineDeps {
+  /** Areas, points and settings managed in the dashboard. */
+  admin: AdminStore;
   defer: Defer;
   /** Dev mode's model choices (absent in tests that don't need them). */
   pool?: VisionPool;
@@ -45,12 +52,33 @@ export function requireDevice(regions: RegionRegistry) {
   });
 }
 
-/** Reads the dev-mode settings header (ignored on a production server) and sets the request's profile. */
-export function devSettings(serverProfile: ProfileSettings) {
+export function devLock(config: AppConfig): DevLock {
+  if (config.profile.id === 'sim') return 'open';
+  return config.devToken ? 'password' : 'unset';
+}
+
+/**
+ * The dev settings a request or scan may use: none on a production server; without the dev mode
+ * password, always production preview.
+ */
+export function allowedDev(config: AppConfig, unlocked: boolean, s: DevSettings | null): DevSettings | null {
+  if (!devAllowed(config.profile)) return null;
+  return unlocked ? s : { mode: 'preview' };
+}
+
+/**
+ * Loads the dashboard's latest areas and settings, reads the dev-mode settings and password headers
+ * (ignored on a production server) and sets the request's profile from both.
+ */
+export function requestSettings(config: AppConfig, admin: AdminStore) {
   return createMiddleware<AppEnv>(async (c, next) => {
-    const dev = devAllowed(serverProfile) ? decodeDevSettings(c.req.header(DEV_SETTINGS_HEADER)) : null;
+    await admin.refresh();
+    const server = admin.profile;
+    const unlocked = devLock(config) === 'open' || (!!config.devToken && safeEqual(c.req.header(DEV_TOKEN_HEADER) ?? '', config.devToken));
+    const dev = allowedDev(config, unlocked, decodeDevSettings(c.req.header(DEV_SETTINGS_HEADER)));
+    c.set('devUnlocked', unlocked);
     c.set('dev', dev);
-    c.set('profile', effectiveProfile(serverProfile, dev));
+    c.set('profile', effectiveProfile(server, dev, admin.settings));
     await next();
   });
 }

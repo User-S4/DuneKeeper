@@ -1,40 +1,96 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate, useOutletContext } from 'react-router';
 import type { DevOptions, DevSettings, ModelChoice, SceneMode } from '@app/shared';
-import { api } from '../api/client';
+import type { Place } from '../App';
+import { ApiError, api } from '../api/client';
 import { devSettings, useDevSettings } from '../dev/settings';
+import { NumberSetting, Row, Seg } from '../components/controls';
 import { PageHeader } from '../components/PageHeader';
 import { useRuntime } from '../profile/RuntimeContext';
 import { blurPeople } from '../privacy/blur';
 
-/** Start screen on a test server: dev mode, production preview, or the staff dashboard. */
+/** Test servers: switch between production preview, dev mode (with its password) and the staff dashboard. */
 export function ModePicker() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const current = useDevSettings()?.mode;
-  const pick = (mode: 'dev' | 'preview') => {
+  const { config } = useRuntime();
+  const { place } = useOutletContext<{ place: Place }>();
+  const lock = config?.devLock ?? 'password';
+  const [asking, setAsking] = useState(false);
+  const [password, setPassword] = useState('');
+  const [state, setState] = useState<'idle' | 'checking' | 'wrong' | 'offline'>('idle');
+
+  const open = (mode: 'dev' | 'preview') => {
     devSettings.setMode(mode);
     navigate(mode === 'dev' ? '/dev' : '/');
   };
+  // A password the server accepted before is kept; if it has changed since, the app goes back to preview.
+  const pickDev = () => (lock === 'open' || (lock === 'password' && devSettings.token()) ? open('dev') : setAsking(true));
+
+  async function unlock() {
+    setState('checking');
+    try {
+      await api.checkDevToken(password.trim());
+      devSettings.unlock(password.trim());
+      open('dev');
+    } catch (e) {
+      setState(e instanceof ApiError ? 'wrong' : 'offline');
+    }
+  }
+
+  if (config && !config.devAllowed) return <Navigate to="/" replace />;
+  const card = (p: Place) => ({ className: `mode-option ${place === p ? 'current' : ''}`, 'aria-current': place === p ? ('true' as const) : undefined });
+
   return (
     <section className="page mode-picker">
       <h1>{t('dev.pickTitle')}</h1>
-      <button className={`mode-option ${current === 'dev' ? 'current' : ''}`} onClick={() => pick('dev')}>
-        <strong>{t('dev.devTitle')}</strong>
-        <span>{t('dev.devDesc')}</span>
-      </button>
-      <button className={`mode-option ${current === 'preview' ? 'current' : ''}`} onClick={() => pick('preview')}>
+      <button {...card('preview')} onClick={() => open('preview')}>
         <strong>{t('dev.previewTitle')}</strong>
         <span>{t('dev.previewDesc')}</span>
       </button>
-      <Link className="mode-option" to="/staff">
+      <button {...card('dev')} onClick={pickDev}>
+        <strong>{t('dev.devTitle')}</strong>
+        <span>{t('dev.devDesc')}</span>
+      </button>
+      {asking && lock === 'unset' && <p className="banner rounded">{t('dev.unset')}</p>}
+      {asking && lock !== 'unset' && (
+        <form
+          className="inline-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void unlock();
+          }}
+        >
+          <label className="field grow">
+            <span>{t('dev.password')}</span>
+            <input type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <button className="btn primary" type="submit" disabled={!password.trim() || state === 'checking'}>
+            {t('dev.unlock')}
+          </button>
+        </form>
+      )}
+      {(state === 'wrong' || state === 'offline') && (
+        <p className="banner banner-error rounded" role="alert">
+          {t(`dev.unlockError.${state}`)}
+        </p>
+      )}
+      <Link {...card('staff')} to="/staff">
         <strong>{t('dev.staffTitle')}</strong>
         <span>{t('dev.staffDesc')}</span>
       </Link>
       <p className="muted small">{t('dev.pickHint')}</p>
     </section>
   );
+}
+
+/** Dev settings open only in dev mode, so a direct link asks for the password first. */
+export function DevOnly({ children }: { children: ReactNode }) {
+  const { config } = useRuntime();
+  const { mode } = useDevSettings();
+  if (!config) return null;
+  return mode === 'dev' && config.devAllowed ? children : <Navigate to="/mode" replace />;
 }
 
 function useDevOptions() {
@@ -46,37 +102,13 @@ function useDevOptions() {
   return { options, error };
 }
 
-function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void }) {
-  return (
-    <div className="seg wrap">
-      {options.map((o) => (
-        <button key={String(o.value)} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="dev-row">
-      <div className="dev-row-label">
-        <span>{label}</span>
-        {hint && <small className="muted">{hint}</small>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const choiceKey = (c: ModelChoice | null | undefined) => (c ? `${c.provider}:${c.model}` : '');
-const parseChoice = (v: string): ModelChoice | null => {
+export const choiceKey = (c: ModelChoice | null | undefined) => (c ? `${c.provider}:${c.model}` : '');
+export const parseChoice = (v: string): ModelChoice | null => {
   const i = v.indexOf(':');
   return i < 0 ? null : { provider: v.slice(0, i) as ModelChoice['provider'], model: v.slice(i + 1) };
 };
 
-function ModelSelect({ options, value, fallback, allowNone, onChange }: { options: DevOptions; value: string; fallback: string; allowNone: boolean; onChange: (v: string) => void }) {
+export function ModelSelect({ options, value, fallback, allowNone, onChange }: { options: Pick<DevOptions, 'providers'>; value: string; fallback: string; allowNone: boolean; onChange: (v: string) => void }) {
   const { t } = useTranslation();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
@@ -98,11 +130,10 @@ export function DevPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { config } = useRuntime();
-  const s = useDevSettings() ?? { mode: 'dev' as const };
+  const s = useDevSettings();
   const { options, error } = useDevOptions();
   const server = config?.serverProfile;
 
-  if (config && !config.devAllowed) return <p className="muted">{t('status.configError')}</p>;
   const wait = s.verification?.minCheckinAgeMinutes ?? server?.verification.minCheckinAgeMinutes ?? 0;
 
   return (
@@ -201,30 +232,6 @@ export function DevPage() {
   );
 }
 
-/** A number setting: empty means the server's default (shown as the placeholder). */
-function NumberSetting({ label, value, fallback, min, max, step = 1, onChange }: { label: string; value: number | undefined; fallback: number | undefined; min: number; max: number; step?: number; onChange: (v: number | undefined) => void }) {
-  const { t } = useTranslation();
-  return (
-    <Row label={label}>
-      <input
-        className="dev-number"
-        type="number"
-        inputMode="numeric"
-        min={min}
-        max={max}
-        step={step}
-        value={value ?? ''}
-        placeholder={fallback === undefined ? '' : t('dev.defaultValue', { value: fallback })}
-        onChange={(e) => {
-          if (e.target.value === '') return onChange(undefined);
-          const n = Number(e.target.value);
-          if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
-        }}
-      />
-    </Row>
-  );
-}
-
 function BlurTest() {
   const { t } = useTranslation();
   const [state, setState] = useState<{ busy: boolean; url?: string; regions?: number | null }>({ busy: false });
@@ -255,7 +262,7 @@ function BlurTest() {
 export function DevAdvancedPage() {
   const { t } = useTranslation();
   const { config } = useRuntime();
-  const s: DevSettings = useDevSettings() ?? { mode: 'dev' };
+  const s = useDevSettings();
   const { options } = useDevOptions();
   const server = config?.serverProfile;
   const g = server?.guidedScan;

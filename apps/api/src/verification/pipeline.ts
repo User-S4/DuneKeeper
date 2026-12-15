@@ -16,6 +16,7 @@ import {
   type VerificationResult,
 } from '@app/shared';
 import { VisionOutputError, frameInstructions, type FrameInput, type VisionProvider } from '@app/vlm';
+import type { AdminStore } from '../admin/store';
 import type { AppConfig } from '../config';
 import { atomic, changes, schema, type Db } from '../db';
 import type { RegionRegistry } from '../regions/registry';
@@ -38,9 +39,17 @@ export interface PipelineDeps {
   db: Db;
   regions: RegionRegistry;
   vision: VisionProvider;
-  /** Dev mode: the provider for a scan's chosen models. Without it every scan uses `vision`. */
+  /** The provider for a scan: dev mode's or the dashboard's models. Without it every scan uses `vision`. */
   visionFor?: (s: DevSettings | null) => Promise<VisionProvider>;
+  /** Settings managed in the dashboard. */
+  admin?: AdminStore;
 }
+
+/** The server's profile, including the dashboard's settings. */
+const serverProfile = (deps: PipelineDeps) => deps.admin?.profile ?? deps.config.profile;
+
+/** The profile a scan is judged by. */
+const profileFor = (deps: PipelineDeps, s: DevSettings | null) => effectiveProfile(serverProfile(deps), s, deps.admin?.settings);
 
 type SubmissionRow = typeof schema.submissions.$inferSelect;
 
@@ -59,10 +68,11 @@ function visionForScan(deps: PipelineDeps, s: DevSettings | null): Promise<Visio
   return deps.visionFor ? deps.visionFor(s) : Promise.resolve(deps.vision);
 }
 
-/** Instructions for a scan: the standard ones unless dev mode changed the scene or added text. */
-function instructionsFor(s: DevSettings | null): string | undefined {
-  const scene = sceneOf(s);
-  const extra = s?.mode === 'dev' ? s.extraInstructions?.trim() : undefined;
+/** Instructions for a scan: the standard ones unless dev mode or the dashboard changed the scene or added text. */
+export function instructionsFor(deps: PipelineDeps, s: DevSettings | null): string | undefined {
+  const admin = deps.admin?.settings;
+  const scene = sceneOf(s, admin);
+  const extra = ((s?.mode === 'dev' ? s.extraInstructions : undefined) ?? admin?.extraInstructions)?.trim();
   return scene === 'desert' && !extra ? undefined : frameInstructions(scene, extra);
 }
 
@@ -169,7 +179,7 @@ export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: strin
   const { db } = deps;
   const sub = await db.select({ devSettings: schema.submissions.devSettings }).from(schema.submissions).where(eq(schema.submissions.id, submissionId)).get();
   const settings = sub ? scanSettings(deps, sub) : null;
-  const profile = effectiveProfile(deps.config.profile, settings);
+  const profile = profileFor(deps, settings);
   const frame = await db
     .select()
     .from(schema.submissionFrames)
@@ -186,7 +196,7 @@ export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: strin
       imageBase64: Buffer.from(frame.data).toString('base64'),
       mimeType: frame.mimeType as FrameInput['mimeType'],
       simScenario: profile.camera === 'simulated' ? ((frame.simScenario ?? undefined) as SimScenario | undefined) : undefined,
-      instructions: instructionsFor(settings),
+      instructions: instructionsFor(deps, settings),
     });
     await db
       .update(schema.submissionFrames)
@@ -213,12 +223,12 @@ export async function analyzeStoredFrame(deps: PipelineDeps, submissionId: strin
  * Safe to call repeatedly and concurrently: only the first call to finish records a result.
  */
 export async function finalizeSubmission(deps: PipelineDeps, submissionId: string): Promise<VerificationResult | null> {
-  const { config, db, regions } = deps;
+  const { db, regions } = deps;
 
   const sub = await db.select().from(schema.submissions).where(eq(schema.submissions.id, submissionId)).get();
   if (!sub || (sub.status !== 'queued' && sub.status !== 'processing')) return null;
   const settings = scanSettings(deps, sub);
-  const profile = effectiveProfile(config.profile, settings);
+  const profile = profileFor(deps, settings);
 
   const frames = await db
     .select({
@@ -298,7 +308,7 @@ export async function finalizeSubmission(deps: PipelineDeps, submissionId: strin
 
 /** Evaluate every rule for a scan. Frame hashes that are empty are not checked for re-use. */
 async function ruleChecks(deps: PipelineDeps, sub: SubmissionRow, frames: RuleFrame[]): Promise<VerificationCheck[]> {
-  const { db, regions, config } = deps;
+  const { db, regions } = deps;
   const region = regions.view(sub.regionId)!;
   const checkin = await db.select().from(schema.checkins).where(eq(schema.checkins.clientId, sub.checkinClientId)).get();
   const ownCheckin = checkin && checkin.deviceId === sub.deviceId && checkin.regionId === sub.regionId ? checkin : null;
@@ -334,7 +344,7 @@ async function ruleChecks(deps: PipelineDeps, sub: SubmissionRow, frames: RuleFr
 
   const settings = scanSettings(deps, sub);
   return evaluateRules({
-    profile: effectiveProfile(config.profile, settings),
+    profile: profileFor(deps, settings),
     locationChecks: locationChecksOn(settings),
     region,
     submission: {
@@ -433,7 +443,8 @@ async function persist(deps: PipelineDeps, submissionId: string, result: Verific
  * - delete photos that are no longer needed.
  */
 export async function sweep(deps: PipelineDeps, now = Date.now()): Promise<{ retried: number; finalized: number; abandoned: number; purged: number }> {
-  const { db, config } = deps;
+  const { db } = deps;
+  await deps.admin?.refresh();
   const open = inArray(schema.submissions.status, ['queued', 'processing']);
 
   // 1. Photos to retry.
@@ -454,7 +465,7 @@ export async function sweep(deps: PipelineDeps, now = Date.now()): Promise<{ ret
   for (const p of pending) await analyzeStoredFrame(deps, p.submissionId, p.idx);
 
   // 2. Scans still open: finish them if complete, give up on uploads that never completed.
-  const abandonBefore = new Date(now - config.profile.verification.maxSyncDelayHours * 3_600_000).toISOString();
+  const abandonBefore = new Date(now - serverProfile(deps).verification.maxSyncDelayHours * 3_600_000).toISOString();
   const openSubs = await db.select({ id: schema.submissions.id, receivedAt: schema.submissions.receivedAt }).from(schema.submissions).where(open).limit(50).all();
   let finalized = 0;
   let abandoned = 0;
@@ -481,8 +492,8 @@ export async function sweep(deps: PipelineDeps, now = Date.now()): Promise<{ ret
  * cases older than the profile's retention window.
  */
 export async function purgeFrames(deps: PipelineDeps, now = Date.now()): Promise<number> {
-  const { db, config } = deps;
-  const cutoff = new Date(now - config.profile.verification.reviewFrameRetentionHours * 3_600_000).toISOString();
+  const { db } = deps;
+  const cutoff = new Date(now - serverProfile(deps).verification.reviewFrameRetentionHours * 3_600_000).toISOString();
   const res = await db
     .delete(schema.submissionFrames)
     .where(

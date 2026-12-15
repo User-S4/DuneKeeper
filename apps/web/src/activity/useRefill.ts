@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { paths } from '../api/client';
-import { useRuntime } from '../profile/RuntimeContext';
+import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 import { outbox } from '../sync/outbox';
 import { useActivity } from './ActivityContext';
 
@@ -13,19 +13,24 @@ export function useLogRefill() {
   return useCallback(
     async (qrToken: string) => {
       if (!regionId) {
-        notify({ tone: 'warn', key: 'status.outsideArea' });
+        notify({ tone: 'warn', key: areaMessage(resolution) });
+        return false;
+      }
+      // A refill only counts next to the station, so one without a position would be refused later.
+      if (!fix) {
+        notify({ tone: 'warn', key: 'refill.noFix' });
         return false;
       }
       await outbox.enqueue('refill', regionId, paths.refills(regionId), {
         clientId: crypto.randomUUID(),
         qrToken,
         scannedAt: new Date().toISOString(),
-        location: fix?.position,
-        accuracy: fix?.accuracy,
+        location: fix.position,
+        accuracy: fix.accuracy,
       });
       if (!navigator.onLine) notify({ tone: 'ok', key: 'refill.queued' });
       return true;
     },
-    [regionId, fix, notify],
+    [regionId, resolution, fix, notify],
   );
 }

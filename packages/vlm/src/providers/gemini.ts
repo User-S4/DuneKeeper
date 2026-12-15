@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, PartMediaResolutionLevel } from '@google/genai';
 import { z } from 'zod';
 import type { FrameAnalysis } from '@app/shared';
 import { FRAME_ANALYSIS_INSTRUCTIONS, FRAME_ANALYSIS_USER_TEXT } from '../prompt';
@@ -16,10 +16,16 @@ export class GeminiVisionProvider implements VisionProvider {
   readonly id = 'gemini' as const;
   readonly model: string;
   private readonly client: GoogleGenAI;
+  /**
+   * Gemini 3 shrinks photos by default, which loses bottle caps and paper scraps. This reads them at
+   * full detail, for about twice the input tokens. Older models don't accept the setting.
+   */
+  private readonly detail: { mediaResolution?: { level: PartMediaResolutionLevel } };
 
   constructor(opts: GeminiProviderOptions) {
     this.client = new GoogleGenAI(opts.apiKey ? { apiKey: opts.apiKey } : {});
     this.model = opts.model;
+    this.detail = /^gemini-3/.test(opts.model) ? { mediaResolution: { level: PartMediaResolutionLevel.MEDIA_RESOLUTION_ULTRA_HIGH } } : {};
   }
 
   async analyzeFrame(frame: FrameInput, opts?: AnalyzeOptions): Promise<FrameAnalysis> {
@@ -28,7 +34,7 @@ export class GeminiVisionProvider implements VisionProvider {
       contents: [
         {
           role: 'user',
-          parts: [{ inlineData: { mimeType: frame.mimeType, data: frame.imageBase64 } }, { text: FRAME_ANALYSIS_USER_TEXT }],
+          parts: [{ inlineData: { mimeType: frame.mimeType, data: frame.imageBase64 }, ...this.detail }, { text: FRAME_ANALYSIS_USER_TEXT }],
         },
       ],
       config: {

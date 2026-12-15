@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
+import type { GeoJSONSource, MapMouseEvent, StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './maplibreWorker';
-import type { LngLat, PoiType, PoiView, RegionView } from '@app/shared';
+import { pointInArea, type LngLat, type PoiType, type PoiView, type RegionView } from '@app/shared';
 import type { Fix } from '../location/sources';
 import { DEFAULT_STYLE_URL, POI_COLORS, POI_ORDER } from './poiStyle';
 
@@ -13,28 +13,51 @@ interface Props {
   fix: Fix | null;
   visibleTypes: Set<PoiType>;
   onSelectPoi: (id: string | null) => void;
-  /** When set (sim profile), tapping empty map moves the simulated device. */
+  /** Called for taps on empty map: moves the simulated device. */
   onMapTap?: (pt: LngLat) => void;
+  /** While a point is being placed: where the pin is (null = not placed yet). Every tap, or dragging the pin, moves it. */
+  placing?: { at: LngLat | null; onMove: (pt: LngLat) => void; show: number };
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+const CREDITS_MS = 6_000;
 const POI_LAYERS = POI_ORDER.map((t) => `poi-${t}`);
+/** Used when the map itself can't be loaded: the area, points and position still show. */
+const BLANK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#efe6d6' } }] };
 
-export function MapView({ region, pois, fix, visibleTypes, onSelectPoi, onMapTap }: Props) {
+const feature = (geometry: GeoJSON.Geometry, properties: GeoJSON.GeoJsonProperties = {}): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
+
+export function MapView(props: Props) {
+  const { region, pois, fix, visibleTypes, placing } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const readyRef = useRef(false);
-  const pendingRef = useRef<Array<(map: maplibregl.Map) => void>>([]);
-  const handlersRef = useRef({ onSelectPoi, onMapTap });
-  handlersRef.current = { onSelectPoi, onMapTap };
-  const centeredOnRegion = useRef<string | null>(null);
+  const ready = useRef(false);
+  const latest = useRef(props);
+  latest.current = props;
+  /** What the map was last centred on: an area, or the phone inside it. */
+  const centered = useRef<string | null>(null);
+  const touched = useRef(false);
+  const pinRef = useRef<maplibregl.Marker | null>(null);
+
+  /** Put everything the app knows on the map. */
+  function draw() {
+    const map = mapRef.current;
+    if (!map || !ready.current) return;
+    const p = latest.current;
+    const set = (id: string, data: GeoJSON.Feature | GeoJSON.FeatureCollection) => (map.getSource(id) as GeoJSONSource).setData(data);
+    set('region', p.region ? feature(p.region.boundary) : EMPTY);
+    set('pois', { type: 'FeatureCollection', features: p.pois.map((x) => feature({ type: 'Point', coordinates: x.location }, { id: x.id, type: x.type })) });
+    set('me', p.fix ? feature({ type: 'Point', coordinates: p.fix.position }) : EMPTY);
+    for (const type of POI_ORDER) map.setLayoutProperty(`poi-${type}`, 'visibility', p.visibleTypes.has(type) ? 'visible' : 'none');
+  }
 
   // Create the map once.
   useEffect(() => {
     if (!containerRef.current) return;
+    const styleUrl = region?.styleUrl ?? DEFAULT_STYLE_URL;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: region?.styleUrl ?? DEFAULT_STYLE_URL,
+      style: styleUrl,
       center: region?.center ?? [0, 20],
       zoom: region?.defaultZoom ?? 2,
       attributionControl: { compact: true },
@@ -42,11 +65,27 @@ export function MapView({ region, pois, fix, visibleTypes, onSelectPoi, onMapTap
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
 
-    map.on('load', () => {
-      map.addSource('region', { type: 'geojson', data: EMPTY });
-      map.addSource('pois', { type: 'geojson', data: EMPTY });
-      map.addSource('me', { type: 'geojson', data: EMPTY });
+    // The map credits open over the bottom buttons; fold them away once they have been readable for a while.
+    const credits = window.setTimeout(() => containerRef.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), CREDITS_MS);
 
+    let blank = false;
+    // Listening also keeps missing tiles (normal without signal) out of the console.
+    map.on('error', () => {
+      if (ready.current || blank) return;
+      blank = true;
+      map.setStyle(BLANK_STYLE);
+    });
+    const onOnline = () => {
+      if (!blank) return;
+      blank = false;
+      ready.current = false;
+      map.setStyle(styleUrl);
+    };
+    window.addEventListener('online', onOnline);
+
+    // 'style.load' comes before the tiles, so points show straight away on a slow connection.
+    map.on('style.load', () => {
+      for (const id of ['region', 'pois', 'me']) map.addSource(id, { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'region-line', type: 'line', source: 'region', paint: { 'line-color': '#b4652a', 'line-width': 2, 'line-dasharray': [2, 2] } });
       for (const type of POI_ORDER) {
         map.addLayer({
@@ -69,80 +108,83 @@ export function MapView({ region, pois, fix, visibleTypes, onSelectPoi, onMapTap
         source: 'me',
         paint: { 'circle-radius': 7, 'circle-color': '#6d4bd1', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 },
       });
-
-      map.on('click', (e: MapMouseEvent) => {
-        const hit = map.queryRenderedFeatures(e.point, { layers: POI_LAYERS })[0];
-        if (hit) {
-          handlersRef.current.onSelectPoi(String(hit.properties?.id));
-          return;
-        }
-        handlersRef.current.onSelectPoi(null);
-        handlersRef.current.onMapTap?.([e.lngLat.lng, e.lngLat.lat]);
-      });
-      for (const layer of POI_LAYERS) {
-        map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
-        map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
-      }
-      readyRef.current = true;
-      const queued = pendingRef.current.splice(0);
-      for (const fn of queued) fn(map);
+      ready.current = true;
+      draw();
     });
 
+    for (const type of ['dragstart', 'zoomstart'] as const) map.on(type, (e) => (touched.current ||= !!e.originalEvent));
+    map.on('click', (e: MapMouseEvent) => {
+      const pt: LngLat = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];
+      const { placing: placingNow, onSelectPoi, onMapTap } = latest.current;
+      if (placingNow) return placingNow.onMove(pt);
+      const hit = ready.current ? map.queryRenderedFeatures(e.point, { layers: POI_LAYERS })[0] : undefined;
+      if (hit) return onSelectPoi(String(hit.properties?.id));
+      onSelectPoi(null);
+      onMapTap?.(pt);
+    });
+    for (const layer of POI_LAYERS) {
+      map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+    }
+
     return () => {
-      readyRef.current = false;
+      window.clearTimeout(credits);
+      window.removeEventListener('online', onOnline);
+      ready.current = false;
       map.remove();
       mapRef.current = null;
+      pinRef.current = null;
     };
     // The map is created once; later prop changes are applied by the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Run `fn` now if the map is loaded, otherwise once it is.
-  function whenReady(fn: (map: maplibregl.Map) => void) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(draw, [region, pois, fix, visibleTypes]);
+
+  // Open on the phone's position, or on the area while that isn't known. Never move a map someone has already moved.
+  const me = region && fix && pointInArea(fix.position, region.boundary) ? fix.position : null;
+  const target = region && `${region.id}:${me ? 'me' : 'area'}`;
+  useEffect(() => {
+    if (!region || !target || centered.current === target) return;
+    const sameArea = centered.current?.startsWith(`${region.id}:`);
+    if (sameArea && (!me || touched.current)) return;
+    centered.current = target;
+    touched.current = false;
+    mapRef.current?.jumpTo({ center: me ?? region.center, zoom: region.defaultZoom });
+    // Follows `target`, not every step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
+
+  // The pin of the point being added.
+  const pinLng = placing?.at?.[0];
+  const pinLat = placing?.at?.[1];
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (readyRef.current) fn(map);
-    else pendingRef.current.push(fn);
-  }
-
-  useEffect(() => {
-    whenReady((map) => {
-      (map.getSource('region') as GeoJSONSource).setData(
-        region ? { type: 'Feature', geometry: region.boundary, properties: {} } : EMPTY,
-      );
-      if (region && centeredOnRegion.current !== region.id) {
-        centeredOnRegion.current = region.id;
-        map.jumpTo({ center: region.center, zoom: region.defaultZoom });
-      }
-    });
-  }, [region]);
-
-  useEffect(() => {
-    whenReady((map) => {
-      (map.getSource('pois') as GeoJSONSource).setData({
-        type: 'FeatureCollection',
-        features: pois.map((p) => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: p.location },
-          properties: { id: p.id, type: p.type },
-        })),
+    if (pinLng === undefined || pinLat === undefined) {
+      pinRef.current?.remove();
+      pinRef.current = null;
+      return;
+    }
+    if (!pinRef.current) {
+      const pin = new maplibregl.Marker({ draggable: true, color: '#b4652a', scale: 1.2 });
+      pin.on('dragend', () => {
+        const { lng, lat } = pin.getLngLat();
+        latest.current.placing?.onMove([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
       });
-    });
-  }, [pois]);
+      pinRef.current = pin.setLngLat([pinLng, pinLat]).addTo(map);
+    } else pinRef.current.setLngLat([pinLng, pinLat]);
+  }, [pinLng, pinLat]);
 
+  // Bring the pin into view when it was placed by GPS or typed, above the form that covers the lower half.
+  const showPin = placing?.show;
   useEffect(() => {
-    whenReady((map) => {
-      for (const type of POI_ORDER) map.setLayoutProperty(`poi-${type}`, 'visibility', visibleTypes.has(type) ? 'visible' : 'none');
-    });
-  }, [visibleTypes]);
-
-  useEffect(() => {
-    whenReady((map) => {
-      (map.getSource('me') as GeoJSONSource).setData(
-        fix ? { type: 'Feature', geometry: { type: 'Point', coordinates: fix.position }, properties: {} } : EMPTY,
-      );
-    });
-  }, [fix]);
+    const map = mapRef.current;
+    const at = latest.current.placing?.at;
+    if (!map || !at || showPin === undefined) return;
+    map.easeTo({ center: at, zoom: Math.max(map.getZoom(), 14), offset: [0, -map.getContainer().clientHeight / 4] });
+  }, [showPin]);
 
   return <div ref={containerRef} className="map" role="region" aria-label="Map" />;
 }

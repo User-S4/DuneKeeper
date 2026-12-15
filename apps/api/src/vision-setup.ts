@@ -1,5 +1,5 @@
 import { FallbackVisionProvider, createVisionProvider, type VisionProvider } from '@app/vlm';
-import { DEV_MODELS, VISION_PROVIDER_IDS, type DevOptions, type DevSettings, type ModelChoice } from '@app/shared';
+import { DEV_MODELS, VISION_PROVIDER_IDS, type AdminSettings, type DevOptions, type DevSettings, type ModelChoice } from '@app/shared';
 import type { AppConfig } from './config';
 
 /** The configured main vision provider, wrapped with its backup when one is set. Shared by both entry points. */
@@ -48,12 +48,23 @@ export class VisionPool {
     return out;
   }
 
+  /** The models the server was deployed with. */
   defaults(): DevOptions['defaults'] {
     const v = this.defaultVision;
     if (v instanceof FallbackVisionProvider) {
       return { primary: { provider: v.primary.id, model: v.primary.model }, backup: { provider: v.backup.id, model: v.backup.model } };
     }
     return { primary: { provider: v.id, model: v.model }, backup: null };
+  }
+
+  /** The models in use: the dashboard's choice where it made one that can still run, else the deployed ones. */
+  current(admin?: AdminSettings | null): DevOptions['defaults'] {
+    const d = this.defaults();
+    const ok = (c: ModelChoice) => this.options().some((o) => o.id === c.provider && o.models.includes(c.model));
+    const primary = admin?.primary && ok(admin.primary) ? admin.primary : d.primary;
+    const chosen = admin?.backup === undefined || (admin.backup && !ok(admin.backup)) ? d.backup : admin.backup;
+    const same = chosen && chosen.provider === primary.provider && chosen.model === primary.model;
+    return { primary, backup: same ? null : chosen };
   }
 
   private one(choice: ModelChoice): Promise<VisionProvider> | null {
@@ -79,12 +90,14 @@ export class VisionPool {
     return p;
   }
 
-  /** The vision provider for a scan's settings; the server default when nothing (valid) was chosen. */
-  async forSettings(s: DevSettings | null | undefined): Promise<VisionProvider> {
-    if (!s || s.mode !== 'dev' || (!s.primary && s.backup === undefined)) return this.defaultVision;
-    const d = this.defaults();
-    const primaryChoice = s.primary ?? d.primary;
-    const backupChoice = s.backup === undefined ? d.backup : s.backup;
+  /** The vision provider for a scan: dev mode's choice, else the dashboard's, else the deployed one. */
+  async forSettings(s: DevSettings | null | undefined, admin?: AdminSettings | null): Promise<VisionProvider> {
+    const dev = s?.mode === 'dev' ? s : null;
+    const devChose = !!dev?.primary || dev?.backup !== undefined;
+    if (!devChose && !admin?.primary && admin?.backup === undefined) return this.defaultVision;
+    const d = this.current(admin);
+    const primaryChoice = dev?.primary ?? d.primary;
+    const backupChoice = dev?.backup === undefined ? d.backup : dev.backup;
     const primary = (await this.one(primaryChoice)) ?? this.defaultVision;
     if (!backupChoice) return primary instanceof FallbackVisionProvider ? primary.primary : primary;
     const backup = await this.one(backupChoice);

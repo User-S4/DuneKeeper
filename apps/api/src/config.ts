@@ -23,6 +23,7 @@ const EnvSchema = z.object({
   GEMINI_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
   CORS_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
   STAFF_TOKEN: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
+  DEV_TOKEN: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
 });
 
 export interface AppConfig {
@@ -45,6 +46,8 @@ export interface AppConfig {
   corsOrigins: string[] | '*';
   /** Shared secret for the staff dashboard. Unset outside production means the dashboard is open. */
   staffToken?: string;
+  /** Password for dev mode on a test server. Unset means dev mode is off there (the simulator needs none). */
+  devToken?: string;
 }
 
 export function loadConfig(env: Record<string, string | undefined>): AppConfig {
@@ -93,6 +96,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       apiKeys: { anthropic: e.ANTHROPIC_API_KEY, openai: e.OPENAI_API_KEY, gemini: e.GEMINI_API_KEY },
     },
     staffToken: e.STAFF_TOKEN,
+    devToken: e.DEV_TOKEN,
     corsOrigins: e.CORS_ORIGINS ? e.CORS_ORIGINS.split(',').map((s) => s.trim()) : profile.id === 'production' ? [] : '*',
   };
 }

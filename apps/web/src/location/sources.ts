@@ -22,6 +22,7 @@ export interface LocationSource {
 export class DeviceLocationSource implements LocationSource {
   readonly kind = 'device' as const;
   private watchId: number | null = null;
+  private retry: number | null = null;
 
   start(onFix: (fix: Fix) => void, onError: (err: LocationError) => void): void {
     if (!('geolocation' in navigator)) {
@@ -37,12 +38,23 @@ export class DeviceLocationSource implements LocationSource {
           timestamp: pos.timestamp,
           simulated: false,
         }),
-      (err) => onError(err.code === err.PERMISSION_DENIED ? 'denied' : err.code === err.TIMEOUT ? 'timeout' : 'unavailable'),
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) return onError('denied');
+        onError(err.code === err.TIMEOUT ? 'timeout' : 'unavailable');
+        // Some phones stop watching after an error. Without signal the first position can take a minute, so keep asking.
+        if (this.watchId === null || this.retry !== null) return;
+        this.retry = window.setTimeout(() => {
+          this.stop();
+          this.start(onFix, onError);
+        }, 5_000);
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 60_000 },
     );
   }
 
   stop(): void {
+    if (this.retry !== null) window.clearTimeout(this.retry);
+    this.retry = null;
     if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
     this.watchId = null;
   }

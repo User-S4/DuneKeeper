@@ -1,7 +1,8 @@
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DEMO_CENTER as DC, DEVICE, json, makePrivatePackDir, makeTestApp } from './test-helpers';
+import { DEV_TOKEN_HEADER } from '@app/shared';
+import { DEMO_CENTER as DC, DEV_TOKEN, DEVICE, json, makePrivatePackDir, makeTestApp } from './test-helpers';
 
 const DEMO_CENTER = { lat: DC[1], lng: DC[0] };
 const FAR_AWAY = { lat: 10, lng: 10 };
@@ -102,7 +103,7 @@ describe('community points', () => {
     const app = makeApp('field');
     const res = await app.request('/api/regions/test-live/pois', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-device-id': DEVICE },
+      headers: { 'content-type': 'application/json', 'x-device-id': DEVICE, [DEV_TOKEN_HEADER]: DEV_TOKEN },
       body: JSON.stringify({ clientId: crypto.randomUUID(), type: 'bin', name: 'Bin by the track', location: [10.02, 10.02], createdAt: new Date().toISOString() }),
     });
     expect(res.status).toBe(201);

@@ -29,7 +29,13 @@ export function regionRoutes({ db, regions }: AppDeps) {
 
   app.get('/resolve', (c) => {
     const pt = parseLngLat(c.req.query('lat'), c.req.query('lng'));
-    return c.json(regions.resolve(pt));
+    return c.json(regions.resolve(pt, c.get('dev')?.mode === 'dev'));
+  });
+
+  /** Every area with its points, saved on the phone so the app works where there is no signal. */
+  app.get('/offline', async (c) => {
+    const areas = await Promise.all(regions.offlineAreas().map(async (region) => ({ region, pois: await listPois(region.id) })));
+    return c.json({ areas });
   });
 
   app.get('/:regionId', (c) => {
@@ -53,7 +59,8 @@ export function regionRoutes({ db, regions }: AppDeps) {
 
     const input = CommunityPoiInputSchema.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
-    if (!pointInArea(input.data.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
+    // Dev mode may place points anywhere; campers only inside the area they are in.
+    if (c.get('dev')?.mode !== 'dev' && !pointInArea(input.data.location, region.boundary)) return c.json({ error: 'outside_region' }, 422);
 
     const id = `c-${input.data.clientId}`;
     await db

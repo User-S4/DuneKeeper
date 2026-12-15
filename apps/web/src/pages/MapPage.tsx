@@ -1,32 +1,27 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PoiType } from '@app/shared';
+import { testAreaAt, type LngLat, type PoiType } from '@app/shared';
 import { AddPointForm } from '../components/AddPointForm';
 import { DebugPanel } from '../components/DebugPanel';
 import { PoiSheet } from '../components/PoiSheet';
 import { MapView } from '../map/MapView';
 import { POI_COLORS, POI_ORDER } from '../map/poiStyle';
-import { useRuntime } from '../profile/RuntimeContext';
-import type { SyncResult } from '../sync/outbox';
-import { useSyncResults } from '../sync/useOutbox';
+import { useDevSettings } from '../dev/settings';
+import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 
 export function MapPage() {
   const { t } = useTranslation();
-  const { config, fix, locationError, resolution, pois, simMoveTo, refreshPois } = useRuntime();
+  const { config, fix, locationError, resolution, pois, simMoveTo } = useRuntime();
   const [visible, setVisible] = useState<Set<PoiType>>(() => new Set(POI_ORDER));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // Dev mode places points anywhere on the map; campers add them where they stand.
+  const anywhere = useDevSettings().mode === 'dev' && !!config?.devAllowed;
+  const [pin, setPin] = useState<LngLat | null>(null);
+  /** Goes up whenever the map should move to the pin. */
+  const [showPin, setShowPin] = useState(0);
   const selected = useMemo(() => pois.find((p) => p.id === selectedId) ?? null, [pois, selectedId]);
   const regionId = resolution?.region?.id ?? null;
-
-  // New points and reports change what the map shows once they reach the server.
-  const onResult = useCallback(
-    (r: SyncResult) => {
-      if (r.ok && (r.item.kind === 'poi_report' || r.item.kind === 'community_poi')) refreshPois();
-    },
-    [refreshPois],
-  );
-  useSyncResults(onResult);
 
   const toggle = (type: PoiType) =>
     setVisible((prev) => {
@@ -38,22 +33,41 @@ export function MapPage() {
 
   let banner: string | null = null;
   if (locationError === 'denied') banner = t('status.locationDenied');
-  else if (locationError) banner = t('status.locationUnavailable');
-  else if (config && !fix) banner = t('status.locating');
-  else if (resolution?.match === 'none') banner = t('status.outsideArea');
+  else if (locationError && navigator.onLine) banner = t('status.locationUnavailable');
+  else if (config && !fix) banner = t(navigator.onLine ? 'status.locating' : 'status.locatingOffline');
+  else if (resolution && !resolution.region) banner = t(areaMessage(resolution));
   else if (resolution?.match === 'adhoc') banner = t('region.adhoc');
 
-  const canAdd = !!(config?.profile.allowCommunityPoiCreation && fix && regionId);
+  const canAdd = !!config?.profile.allowCommunityPoiCreation && (anywhere || !!(fix && regionId));
+  const startAdding = () => {
+    setPin(anywhere ? (fix?.position ?? null) : null);
+    setShowPin((n) => n + 1);
+    setAdding(true);
+  };
 
   let bottom: React.ReactNode;
-  if (adding && fix && regionId) bottom = <AddPointForm regionId={regionId} fix={fix} onDone={() => setAdding(false)} />;
+  if (adding && anywhere)
+    bottom = (
+      <AddPointForm
+        // Before the first position there is no area yet: the pin's own test area will do.
+        regionId={regionId ?? (pin ? testAreaAt(pin).id : null)}
+        fix={fix}
+        pin={pin}
+        onPin={(pt) => {
+          setPin(pt);
+          setShowPin((n) => n + 1);
+        }}
+        onDone={() => setAdding(false)}
+      />
+    );
+  else if (adding && fix && regionId) bottom = <AddPointForm regionId={regionId} fix={fix} onDone={() => setAdding(false)} />;
   else if (selected && regionId) bottom = <PoiSheet poi={selected} regionId={regionId} fix={fix} onClose={() => setSelectedId(null)} />;
   else
     bottom = (
       <div className="bottom-row">
         <DebugPanel />
         {canAdd && (
-          <button className="btn primary fab" onClick={() => setAdding(true)}>
+          <button className="btn primary fab" onClick={startAdding}>
             + {t('addPoint.button')}
           </button>
         )}
@@ -72,6 +86,7 @@ export function MapPage() {
           setSelectedId(id);
         }}
         onMapTap={simMoveTo ?? undefined}
+        placing={adding && anywhere ? { at: pin, onMove: setPin, show: showPin } : undefined}
       />
 
       <div className="overlay-top">

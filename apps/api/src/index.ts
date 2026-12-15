@@ -1,6 +1,7 @@
 // Local (Node) entry point: `npm run dev` / `npm run serve`. The Cloudflare entry point is worker.ts.
 import { REPO_ROOT, fromRoot } from './node-env';
 import { serve } from '@hono/node-server';
+import { AdminStore } from './admin/store';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { openDb } from './db/node';
@@ -21,11 +22,14 @@ const vision = await buildVision(config);
 if (config.profile.id === 'production' && !config.staffToken) {
   console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is disabled.');
 } else if (!config.staffToken) {
-  console.warn('[api] STAFF_TOKEN is not set: the staff dashboard is open (allowed outside production only).');
+  console.warn('[api] STAFF_TOKEN is not set: anyone can view the staff dashboard (allowed outside production only); managing areas and settings needs a token.');
 }
 
+if (config.profile.id === 'field' && !config.devToken) console.warn('[api] DEV_TOKEN is not set: dev mode is switched off, the app runs as production preview only.');
+
 const pool = new VisionPool(config, vision);
-const deps = { config, db, regions, vision, pool, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s) };
+const admin = new AdminStore(db, regions, config.profile);
+const deps = { config, db, regions, vision, admin, pool, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s, admin.settings) };
 const runSweep = () =>
   sweep(deps)
     .then((r) => {

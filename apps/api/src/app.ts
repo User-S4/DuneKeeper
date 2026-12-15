@@ -1,48 +1,55 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { BRAND, DEV_SETTINGS_HEADER, devAllowed, type DevOptions } from '@app/shared';
+import { BRAND, DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, devAllowed, publicSettings, type DevOptions } from '@app/shared';
 import { frameInstructions } from '@app/vlm';
-import { devSettings, type AppDeps, type AppEnv } from './context';
+import { devLock, requestSettings, type AppDeps, type AppEnv } from './context';
+import { adminRoutes } from './routes/admin';
 import { activityRoutes } from './routes/activity';
 import { regionRoutes } from './routes/regions';
 import { staffRoutes } from './routes/staff';
 import { submissionRoutes } from './routes/submissions';
 
 export function createApp(deps: AppDeps) {
-  const { config, vision, pool } = deps;
+  const { config, regions, vision, pool, admin } = deps;
   const app = new Hono<AppEnv>();
 
   app.use(
     '/api/*',
     cors({
       origin: config.corsOrigins === '*' ? '*' : config.corsOrigins,
-      allowHeaders: ['content-type', 'x-device-id', 'authorization', DEV_SETTINGS_HEADER],
+      allowHeaders: ['content-type', 'x-device-id', 'authorization', DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER],
     }),
   );
 
-  app.use('/api/*', devSettings(config.profile));
+  app.use('/api/*', requestSettings(config, admin));
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
   /**
-   * Public runtime config the client needs to pick its sensors and UI. `profile` is the server's;
-   * the app applies its own dev-mode settings on top when `devAllowed`.
+   * Public runtime config the client needs to pick its sensors and UI. `profile` is the server's,
+   * with the dashboard's settings already applied; the app applies its own dev-mode settings on top
+   * when `devAllowed` (preview needs `settings` for that).
    */
   app.get('/api/config', (c) =>
     c.json({
       brand: BRAND,
-      profile: config.profile,
+      profile: admin.profile,
+      settings: publicSettings(admin.settings),
       devAllowed: devAllowed(config.profile),
-      vision: { provider: vision.id, model: vision.model },
+      devLock: devLock(config),
+      // Lets a phone without signal decide for itself whether it is in a test area.
+      testAreas: regions.testAreasOn(),
+      vision: pool?.current(admin.settings).primary ?? { provider: vision.id, model: vision.model },
     }),
   );
 
-  /** Dev mode: the models it may pick and the AI instructions per scene. Not offered in production. */
+  /** Dev mode: the models it may pick and the AI instructions per scene. Also how the app checks the password. Not offered in production. */
   app.get('/api/dev/options', (c) => {
     if (!devAllowed(config.profile) || !pool) return c.json({ error: 'not_available' }, 404);
+    if (!c.get('devUnlocked')) return c.json({ error: 'dev_locked' }, 401);
     const options: DevOptions = {
       providers: pool.options(),
-      defaults: pool.defaults(),
+      defaults: pool.current(admin.settings),
       instructions: { desert: frameInstructions('desert'), outdoor: frameInstructions('outdoor'), any: frameInstructions('any') },
     };
     return c.json(options);
@@ -51,7 +58,9 @@ export function createApp(deps: AppDeps) {
   app.route('/api/regions', regionRoutes(deps));
   app.route('/api/regions', activityRoutes(deps));
   app.route('/api/regions', submissionRoutes(deps));
-  app.route('/api/staff', staffRoutes(deps));
+  const staff = staffRoutes(deps);
+  staff.route('/admin', adminRoutes(deps)); // behind the staff sign-in, like everything on `staff`
+  app.route('/api/staff', staff);
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

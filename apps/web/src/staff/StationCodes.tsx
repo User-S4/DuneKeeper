@@ -7,9 +7,10 @@ import { stationUrl } from '../lib/qr';
 interface Item {
   poiId: string;
   name: { en: string; [k: string]: string };
-  token: string;
-  /** Three digits printed under the QR, for typing when a browser can't scan codes. */
-  shortCode: string;
+  /** Missing when the station's QR code is switched off. */
+  token?: string;
+  /** Printed under the QR, for typing when a phone can't scan codes. */
+  shortCode?: string;
 }
 
 /**
@@ -22,7 +23,7 @@ export function StationCodes({ items }: { items: Item[] }) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all(items.map(async (it) => [it.poiId, await QRCode.toString(stationUrl(it.token), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })] as const)).then(
+    void Promise.all(items.filter((it) => it.token).map(async (it) => [it.poiId, await QRCode.toString(stationUrl(it.token!), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })] as const)).then(
       (pairs) => {
         if (!cancelled) setSvgs(Object.fromEntries(pairs));
       },
@@ -45,10 +46,14 @@ export function StationCodes({ items }: { items: Item[] }) {
             {/* QR SVG generated locally from our own URL; contains no user input. */}
             <div className="qr" dangerouslySetInnerHTML={{ __html: svgs[it.poiId] ?? '' }} />
             <strong>{localized(it.name, i18n.language)}</strong>
-            <span className="short-code-label">{t('staff.typeCode')}</span>
-            <code className="short-code" dir="ltr">
-              {it.shortCode}
-            </code>
+            {it.shortCode && (
+              <>
+                <span className="short-code-label">{t('staff.typeCode')}</span>
+                <code className="short-code" dir="ltr">
+                  {it.shortCode}
+                </code>
+              </>
+            )}
           </li>
         ))}
       </ul>

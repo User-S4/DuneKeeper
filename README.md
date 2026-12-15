@@ -54,7 +54,7 @@ Refills and verified clean campsites earn badges and prize-draw entries. Where l
 
 ### For organisers
 
-A staff dashboard shows bottles saved, campsites verified and a heat map of litter hotspots. Staff use it to review unclear scans, redeem reward codes and print QR codes for refill points.
+A staff dashboard shows bottles saved, campsites verified and a heat map of litter hotspots. Staff use it to review unclear scans, redeem reward codes and print QR codes for refill points. They also manage where the app works, the refill stations and bins, the rewards and the app's settings from there, with no new deployment.
 
 ## What makes it different
 

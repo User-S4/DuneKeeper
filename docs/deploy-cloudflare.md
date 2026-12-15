@@ -31,9 +31,10 @@ One Cloudflare Worker serves both the web app and the API. Cloudflare builds and
 5. **Secrets:** open the Worker, then **Settings → Variables and secrets → Add**. Add each of these as type **Secret**:
    - `GEMINI_API_KEY`
    - `ANTHROPIC_API_KEY`
-   - `STAFF_TOKEN` (at least 12 characters)
+   - `STAFF_TOKEN`: the dashboard password, any text you choose of at least 12 characters. Make it long and random: whoever has it can change the whole app.
+   - `DEV_TOKEN`: the dev mode password, also at least 12 characters. Without it, dev mode is switched off and the app runs as production preview.
 
-   The non-secret settings (`APP_PROFILE`, `VLM_PROVIDER`, the models) live in `wrangler.jsonc`. Change them there and push.
+   The non-secret settings (`APP_PROFILE`, `VLM_PROVIDER`, the models) live in `wrangler.jsonc`. Change them there and push. The staff dashboard can switch to another model without a deployment.
 6. **Deploy:** go to **Deployments**. The first build starts when you connect the repo. If it ran before the secrets were added, choose **Retry build** or push any commit.
 7. **Your subdomain:** go to **Settings → Domains & routes → Add → Custom domain** and enter your subdomain (for example `app.example.com`). Cloudflare creates the DNS record and certificate. Keeping the domain in the dashboard, not in `wrangler.jsonc`, keeps it out of the public repo.
 8. **Check it:** open `https://<your subdomain>/api/config`. It should show the profile and the vision model. Then open the app on your phone.
@@ -47,7 +48,8 @@ One Cloudflare Worker serves both the web app and the API. Cloudflare builds and
   - 100,000 requests a day
   - 10 ms of processor time per request (time spent waiting for the AI doesn't count)
   - 500 MB of database storage
-- **Region packs:** the gitignored private packs are not in GitHub, so they are not deployed. The field profile uses the ad-hoc test area, so testing doesn't need them. Production will load packs from the database instead.
+- **Where the app works:** add service areas, stations and rewards in the staff dashboard (`/staff`). They are stored in D1, so they need no deployment and never reach GitHub.
+- **Going live:** add at least one service area first, then set `APP_PROFILE` to `production` in `wrangler.jsonc` and push. Without an area, a production server tells everyone they are outside any service area.
 
 ## If the build fails
 

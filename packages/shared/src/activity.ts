@@ -12,8 +12,8 @@ const LngLatSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90)
 
 export const RefillInputSchema = z.object({
   clientId: z.string().uuid(),
-  /** Token printed on the station QR code. */
-  qrToken: z.string().min(1).max(120),
+  /** What the scanned QR code carries (the station's token, or any other code the station accepts), or a typed number. */
+  qrToken: z.string().min(1).max(300),
   scannedAt: z.string().datetime(),
   location: LngLatSchema.optional(),
   accuracy: z.number().nonnegative().optional(),
@@ -22,6 +22,7 @@ export type RefillInput = z.infer<typeof RefillInputSchema>;
 
 export const REFILL_REJECT_REASONS = [
   'unknown_station',
+  'code_off',
   'outside_station_geofence',
   'location_required',
   'cooldown',
@@ -47,10 +48,10 @@ export type CheckinInput = z.infer<typeof CheckinInputSchema>;
 /* Campsite submission (Leave It Clean)                                */
 /* ------------------------------------------------------------------ */
 
-/** Hard cap on one encoded frame. The client downsizes to ~1024 px JPEG, typically 60–200 KB. */
+/** Hard cap on one encoded frame. The client downsizes to ~1600 px JPEG, typically 150–600 KB. */
 export const MAX_FRAME_BASE64_CHARS = 1_600_000;
-/** A guided scan takes one frame every 30°, so 12. */
-export const MAX_FRAMES = 12;
+/** A guided scan takes one frame every 30° (12); the settings allow up to one every 15°. */
+export const MAX_FRAMES = 24;
 
 export const SubmissionFrameSchema = z.object({
   imageBase64: z.string().min(100).max(MAX_FRAME_BASE64_CHARS),

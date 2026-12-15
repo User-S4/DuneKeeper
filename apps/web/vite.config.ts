@@ -61,14 +61,8 @@ export default defineConfig({
         globIgnores: ['mediapipe/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
+        // Server data (areas, points, settings) is kept by the app itself: see src/lib/offline.ts.
         runtimeCaching: [
-          {
-            // Region data and points: try the network, fall back to the last copy when offline.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/regions') || url.pathname === '/api/config',
-            handler: 'NetworkFirst',
-            method: 'GET',
-            options: { cacheName: 'api-data', networkTimeoutSeconds: 4, expiration: { maxEntries: 200, maxAgeSeconds: 7 * 86400 } },
-          },
           {
             // Face-blur runtime and model: fetched once (when the scan page opens), then served offline.
             urlPattern: ({ url }) => url.pathname.startsWith('/mediapipe/'),
@@ -76,7 +70,13 @@ export default defineConfig({
             options: { cacheName: 'mediapipe', expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] } },
           },
           {
-            // Basemap styles, tiles, fonts and sprites from the tile host.
+            // Basemap style and tile index: the index names the current tile version, so prefer a fresh one.
+            urlPattern: ({ url }) => url.hostname === 'tiles.openfreemap.org' && (url.pathname.startsWith('/styles/') || /^\/[^/]+$/.test(url.pathname)),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'basemap-index', networkTimeoutSeconds: 4, expiration: { maxEntries: 20, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [200] } },
+          },
+          {
+            // Basemap tiles, fonts and sprites. Seen ones stay; map/offlineMap.ts also saves the area around the phone.
             urlPattern: ({ url }) => url.hostname === 'tiles.openfreemap.org',
             handler: 'CacheFirst',
             options: { cacheName: 'basemap', expiration: { maxEntries: 3000, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [0, 200] } },

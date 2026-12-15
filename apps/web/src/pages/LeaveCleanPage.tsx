@@ -9,7 +9,7 @@ import { ScanGuide } from '../components/ScanGuide';
 import { ScanReadout } from '../components/ScanReadout';
 import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
-import { useRuntime } from '../profile/RuntimeContext';
+import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { usePrivacyCheck } from '../privacy/usePrivacyCheck';
 import { preloadBlur } from '../privacy/blur';
@@ -58,7 +58,7 @@ export function LeaveCleanPage() {
 
   // People in the photos are blurred on the phone as soon as the scan ends (dev mode can switch it off).
   const dev = useDevSettings();
-  const blurEnabled = !(config?.devAllowed && dev?.mode === 'dev' && dev.blurPeople === false);
+  const blurEnabled = !(config?.devAllowed && dev.mode === 'dev' && dev.blurPeople === false);
   const privacy = usePrivacyCheck(capture.frames, capture.state === 'review', blurEnabled);
   const reviewFrames = privacy.status === 'done' ? privacy.frames : capture.frames;
   const peopleFound = privacy.status === 'done' && privacy.peopleFrames > 0;
@@ -200,7 +200,7 @@ export function LeaveCleanPage() {
     return (
       <div className="page">
         <h1>{t('clean.title')}</h1>
-        <p className="muted">{t('status.outsideArea')}</p>
+        <p className="muted">{t(areaMessage(resolution))}</p>
       </div>
     );
   }
@@ -227,6 +227,7 @@ export function LeaveCleanPage() {
           >
             {fix ? t('clean.checkinButton') : t('status.locating')}
           </button>
+          {!fix && !navigator.onLine && <p className="muted small">{t('status.locatingOffline')}</p>}
         </section>
       ) : (
         <section className="card">

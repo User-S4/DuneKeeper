@@ -7,7 +7,7 @@ import './styles.css';
 import { ActivityProvider } from './activity/ActivityContext';
 import { AppLayout } from './App';
 import { LeaveCleanPage } from './pages/LeaveCleanPage';
-import { DevAdvancedPage, DevPage, ModePicker } from './pages/DevPage';
+import { DevAdvancedPage, DevOnly, DevPage, ModePicker } from './pages/DevPage';
 import { MapPage } from './pages/MapPage';
 import { RefillLanding, RefillPage } from './pages/RefillPage';
 import { RewardsPage } from './pages/RewardsPage';
@@ -15,6 +15,8 @@ import { StaffPage } from './pages/StaffPage';
 import { RuntimeProvider } from './profile/RuntimeContext';
 
 registerSW({ immediate: true });
+// Server data is kept by the app itself now (lib/offline.ts); drop the copy older versions made.
+if ('caches' in window) void caches.delete('api-data');
 
 const router = createBrowserRouter([
   {
@@ -28,8 +30,8 @@ const router = createBrowserRouter([
       { path: 'rewards', element: <RewardsPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'mode', element: <ModePicker /> },
-      { path: 'dev', element: <DevPage /> },
-      { path: 'dev/advanced', element: <DevAdvancedPage /> },
+      { path: 'dev', element: <DevOnly><DevPage /></DevOnly> },
+      { path: 'dev/advanced', element: <DevOnly><DevAdvancedPage /></DevOnly> },
     ],
   },
 ]);

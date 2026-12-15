@@ -1,65 +1,111 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
-import { ApiError, STAFF_TOKEN_KEY, staffApi, type CommunityPoiRow, type RedeemResult, type ReviewItem, type StaffStats } from '../api/client';
+import { pointInArea, type AdminArea, type AdminState, type LngLat } from '@app/shared';
+import { ApiError, STAFF_TOKEN_KEY, adminApi, staffApi, type ReviewItem, type StaffStats } from '../api/client';
 import { localized } from '../i18n';
-import { writeLocal } from '../lib/storage';
+import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
-import { DailyColumns } from '../staff/DailyColumns';
-import { HotspotMap } from '../staff/HotspotMap';
-import { PhotoTest } from '../staff/PhotoTest';
+import { AreasTab } from '../staff/AreasTab';
+import { OverviewTab } from '../staff/OverviewTab';
+import { PointsTab } from '../staff/PointsTab';
 import { ReviewQueue } from '../staff/ReviewQueue';
-import { StationCodes } from '../staff/StationCodes';
+import { RewardsTab } from '../staff/RewardsTab';
+import { SettingsTab } from '../staff/SettingsTab';
 
-type Tab = 'overview' | 'review' | 'lab' | 'redeem' | 'codes' | 'points';
-const TABS: Tab[] = ['overview', 'review', 'lab', 'redeem', 'codes', 'points'];
+const TABS = ['overview', 'review', 'points', 'rewards', 'areas', 'settings'] as const;
+type Tab = (typeof TABS)[number];
+/** Links made for the earlier dashboard. */
+const OLD_TABS: Record<string, Tab> = { lab: 'settings', redeem: 'rewards', codes: 'points' };
+/** These look at one area at a time; areas and settings cover all of them. */
+const PER_AREA = new Set<Tab>(['overview', 'review', 'points', 'rewards']);
+const AREA_KEY = 'staff-area';
+
+/** The area to open with: the link's, the last one used, the one the device is in, else the first that is on. */
+function startArea(areas: AdminArea[], linked: string | null, at: LngLat | null): string | null {
+  const has = (id: string | null | undefined) => (id && areas.some((a) => a.id === id) ? id : null);
+  return has(linked) ?? has(readLocal(AREA_KEY)) ?? areas.find((a) => a.source === 'admin' && a.active && at && pointInArea(at, a.boundary))?.id ?? areas.find((a) => a.source === 'admin' && a.active)?.id ?? areas.find((a) => a.toReview > 0)?.id ?? areas[0]?.id ?? null;
+}
 
 export function StaffPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { resolution } = useRuntime();
-  const [params] = useSearchParams();
-  const regionId = params.get('region') ?? resolution?.region?.id ?? null;
+  const { fix } = useRuntime();
+  const me = fix?.position ?? null;
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') ?? '';
+  const tab: Tab = OLD_TABS[asked] ?? ((TABS as readonly string[]).includes(asked) ? (asked as Tab) : 'overview');
 
-  const [auth, setAuth] = useState<'checking' | 'ok' | 'need_token' | 'disabled'>('checking');
+  const [auth, setAuth] = useState<'checking' | 'ok' | 'need_token' | 'disabled' | 'offline'>('checking');
   const [tokenInput, setTokenInput] = useState('');
-  const [tab, setTab] = useState<Tab>(() => (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview');
+  const [tokenWrong, setTokenWrong] = useState(false);
+  const [state, setState] = useState<AdminState | null>(null);
+  const [areaId, setAreaId] = useState<string | null>(null);
   const [stats, setStats] = useState<StaffStats | null>(null);
-  const [review, setReview] = useState<ReviewItem[]>([]);
-  const [codes, setCodes] = useState<Awaited<ReturnType<typeof staffApi.stationCodes>>['items']>([]);
-  const [points, setPoints] = useState<CommunityPoiRow[]>([]);
+  const [review, setReview] = useState<ReviewItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const checkAuth = useCallback(() => {
+  const fail = useCallback((e: unknown) => setError(e instanceof ApiError ? e.code : 'offline'), []);
+
+  const checkAuth = useCallback((tried: boolean) => {
+    setAuth('checking');
     staffApi
       .authCheck()
       .then(() => setAuth('ok'))
-      .catch((e) => setAuth(e instanceof ApiError && e.status === 503 ? 'disabled' : 'need_token'));
+      .catch((e) => {
+        if (!(e instanceof ApiError)) return setAuth('offline');
+        setTokenWrong(tried && e.status === 401);
+        setAuth(e.status === 503 ? 'disabled' : 'need_token');
+      });
   }, []);
-  useEffect(checkAuth, [checkAuth]);
+  useEffect(() => checkAuth(false), [checkAuth]);
 
+  const reload = useCallback(async () => setState(await adminApi.state()), []);
+  useEffect(() => {
+    if (auth === 'ok') reload().catch(fail);
+  }, [auth, reload, fail]);
+
+  // Pick an area once the list is there, and again if the current one is gone.
+  useEffect(() => {
+    if (!state || (areaId && state.areas.some((a) => a.id === areaId))) return;
+    setAreaId(startArea(state.areas, params.get('region'), me));
+    // Only the list decides; moving around must not switch the area under someone's hands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, areaId]);
+
+  // Answers can arrive out of order when switching quickly: only the latest request counts.
+  const request = useRef(0);
   const load = useCallback(() => {
-    if (auth !== 'ok' || !regionId) return;
+    const mine = ++request.current;
+    const current = () => mine === request.current;
+    const failed = (e: unknown) => current() && fail(e);
     setError(null);
-    const fail = (e: unknown) => setError(e instanceof ApiError ? e.code : 'offline');
-    if (tab === 'overview') staffApi.stats(regionId).then(setStats).catch(fail);
-    if (tab === 'review') staffApi.review(regionId).then((r) => setReview(r.items)).catch(fail);
-    if (tab === 'codes') staffApi.stationCodes(regionId).then((r) => setCodes(r.items)).catch(fail);
-    if (tab === 'points') staffApi.communityPois(regionId).then((r) => setPoints(r.items)).catch(fail);
-  }, [auth, regionId, tab]);
-  useEffect(load, [load]);
+    if (!areaId) return;
+    if (tab === 'overview') staffApi.stats(areaId).then((r) => current() && setStats(r)).catch(failed);
+    if (tab === 'review') staffApi.review(areaId).then((r) => current() && setReview(r.items)).catch(failed);
+  }, [areaId, tab, fail]);
+  useEffect(() => {
+    setStats(null);
+    setReview(null);
+    load();
+  }, [load]);
 
   if (auth === 'checking') return <div className="page muted">{t('status.loading')}</div>;
-  if (auth === 'disabled')
+  if (auth === 'disabled' || auth === 'offline')
     return (
       <div className="page">
         <h1>{t('staff.title')}</h1>
-        <p className="banner">{t('staff.disabled')}</p>
+        <p className="banner">{t(auth === 'offline' ? 'admin.error.offline' : 'staff.disabled')}</p>
+        {auth === 'offline' && (
+          <button className="btn" onClick={() => checkAuth(false)}>
+            {t('common.retry')}
+          </button>
+        )}
       </div>
     );
   if (auth === 'need_token')
     return (
-      <div className="page">
+      <div className="page sign-in">
         <h1>{t('staff.title')}</h1>
         <form
           className="inline-form"
@@ -67,7 +113,7 @@ export function StaffPage() {
             e.preventDefault();
             writeLocal(STAFF_TOKEN_KEY, tokenInput.trim());
             setTokenInput('');
-            checkAuth();
+            checkAuth(true);
           }}
         >
           <label className="field grow">
@@ -78,188 +124,75 @@ export function StaffPage() {
             {t('staff.signIn')}
           </button>
         </form>
+        {tokenWrong && <p className="banner banner-error rounded">{t('admin.wrongToken')}</p>}
       </div>
     );
 
-  if (!regionId) {
-    return (
-      <div className="page">
-        <h1>{t('staff.title')}</h1>
-        <p className="muted">{t('status.outsideArea')}</p>
-      </div>
-    );
-  }
+  const open = (x: Tab) => setParams(x === 'overview' ? {} : { tab: x });
+  const pick = (id: string) => {
+    writeLocal(AREA_KEY, id);
+    setAreaId(id);
+  };
+  const label = (a: AdminArea) => {
+    const name = a.source === 'test' ? t('admin.testAreaAt', { at: `${a.center[1].toFixed(2)}, ${a.center[0].toFixed(2)}` }) : localized(a.name, lang);
+    return `${name}${a.source === 'admin' && !a.active ? ` (${t('admin.points.off')})` : ''}${a.toReview ? ` · ${t('admin.toReview', { n: a.toReview })}` : ''}`;
+  };
+  const area = state?.areas.find((a) => a.id === areaId) ?? null;
+  const waiting = state?.areas.reduce((n, a) => n + a.toReview, 0) ?? 0;
+  const section = state && { state, area, me, reload };
 
   return (
-    <div className="page staff">
-      <h1>{t('staff.title')}</h1>
-      <nav className="seg wrap staff-tabs no-print" aria-label={t('staff.title')}>
+    <div className="staff">
+      <nav className="staff-nav no-print" aria-label={t('staff.title')}>
         {TABS.map((x) => (
-          <button key={x} aria-pressed={tab === x} onClick={() => setTab(x)}>
-            {t(`staff.tab.${x}`)}
+          <button key={x} aria-current={tab === x ? 'page' : undefined} onClick={() => open(x)}>
+            {t(`admin.tab.${x}`)}
+            {x === 'review' && waiting > 0 && <span className="count">{waiting}</span>}
           </button>
         ))}
       </nav>
-      {error && <p className="banner banner-error">{t('staff.loadError', { error })}</p>}
-
-      {tab === 'lab' && <PhotoTest />}
-
-      {tab === 'overview' && stats && (
-        <>
-          <p className="muted">{localized(stats.region.name, lang)}</p>
-          <div className="tiles">
-            <Tile label={t('staff.kpi.bottles')} value={stats.totals.bottlesSaved} lang={lang} />
-            <Tile label={t('staff.kpi.verified')} value={stats.totals.verifiedCampsites} lang={lang} />
-            <Tile label={t('staff.kpi.cleanup')} value={stats.totals.submissions.needs_cleanup ?? 0} lang={lang} />
-            <Tile label={t('staff.kpi.review')} value={stats.totals.submissions.needs_review ?? 0} lang={lang} />
-            <Tile label={t('staff.kpi.litter')} value={stats.totals.litterItemsFound} lang={lang} />
-            <Tile label={t('staff.kpi.reports')} value={stats.totals.reports} lang={lang} />
-            <Tile label={t('staff.kpi.checkins')} value={stats.totals.checkins} lang={lang} />
-            <Tile label={t('staff.kpi.redeemed')} value={stats.totals.claimsRedeemed} sub={`/ ${stats.totals.claims.toLocaleString(lang)}`} lang={lang} />
-          </div>
-
-          <div className="viz-grid-2">
-            <DailyColumns
-              title={t('staff.chart.bottles')}
-              rows={stats.daily}
-              series={[{ key: 'bottlesSaved', label: t('staff.kpi.bottles'), color: 'var(--series-1)' }]}
-              lang={lang}
-              tableLabel={t('staff.showTable')}
-            />
-            <DailyColumns
-              title={t('staff.chart.scans')}
-              rows={stats.daily}
-              series={[
-                { key: 'verified', label: t('staff.kpi.verified'), color: 'var(--series-1)' },
-                { key: 'needsCleanup', label: t('staff.kpi.cleanup'), color: 'var(--series-2)' },
-              ]}
-              lang={lang}
-              tableLabel={t('staff.showTable')}
-            />
-          </div>
-
+      <div className="page staff-main">
+        <h1 className="visually-hidden">{t('staff.title')}</h1>
+        {state && !state.canEdit && <p className="banner">{t('admin.error.admin_needs_token')}</p>}
+        {error && <p className="banner banner-error rounded">{t('staff.loadError', { error })}</p>}
+        {state && PER_AREA.has(tab) && state.areas.length > 0 && (
+          <label className="field inline area-pick no-print">
+            <span>{t('admin.area')}</span>
+            <select value={areaId ?? ''} onChange={(e) => pick(e.target.value)}>
+              {state.areas.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {label(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {state && PER_AREA.has(tab) && state.areas.length === 0 && (
           <section className="card">
-            <h2>{t('staff.hotspots')}</h2>
-            <p className="muted small">{t('staff.hotspotsHint', { count: stats.hotspots.length })}</p>
-            <HotspotMap stats={stats} label={t('staff.hotspots')} />
+            <h2>{t('admin.start.title')}</h2>
+            <p className="muted">{t('admin.start.text')}</p>
+            <button className="btn primary" onClick={() => open('areas')}>
+              {t('admin.start.button')}
+            </button>
           </section>
+        )}
+        {!section && !error && <p className="muted">{t('status.loading')}</p>}
 
-          <section className="card">
-            <h2>{t('staff.stations')}</h2>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('staff.station')}</th>
-                  <th scope="col">{t('staff.status')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.stations.map((p) => {
-                  const r = p.latestReport;
-                  const parts = [
-                    r?.water && t(`poi.water.${r.water}`),
-                    r?.temperature && t(`poi.temperature.${r.temperature}`),
-                    r?.queue && t(`poi.queue.${r.queue}`),
-                    r?.binFill && t(`poi.binFill.${r.binFill}`),
-                  ].filter(Boolean);
-                  return (
-                    <tr key={p.id}>
-                      <td>
-                        {localized(p.name, lang)} <span className="muted small">({t(`layers.${p.type}`)})</span>
-                      </td>
-                      <td>{parts.length ? parts.join(' · ') : <span className="muted">{t('poi.noReport')}</span>}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
-        </>
-      )}
-
-      {tab === 'review' && <ReviewQueue items={review} onDecided={load} />}
-      {tab === 'redeem' && <RedeemForm regionId={regionId} />}
-      {tab === 'codes' && <StationCodes items={codes} />}
-      {tab === 'points' && <PointsList items={points} onChange={load} />}
+        {tab === 'overview' && stats && <OverviewTab stats={stats} />}
+        {tab === 'review' && review && (
+          <ReviewQueue
+            items={review}
+            onDecided={() => {
+              load();
+              reload().catch(fail);
+            }}
+          />
+        )}
+        {section && section.state.areas.length > 0 && tab === 'points' && <PointsTab {...section} />}
+        {section && section.state.areas.length > 0 && tab === 'rewards' && <RewardsTab key={areaId} {...section} />}
+        {section && tab === 'areas' && <AreasTab {...section} onSelect={pick} />}
+        {section && tab === 'settings' && <SettingsTab {...section} openPhotoTest={asked === 'lab'} />}
+      </div>
     </div>
-  );
-}
-
-function Tile({ label, value, sub, lang }: { label: string; value: number; sub?: string; lang: string }) {
-  return (
-    <div className="tile">
-      <span className="tile-value">
-        {value.toLocaleString(lang)}
-        {sub && <span className="tile-sub"> {sub}</span>}
-      </span>
-      <span className="tile-label">{label}</span>
-    </div>
-  );
-}
-
-function RedeemForm({ regionId }: { regionId: string }) {
-  const { t, i18n } = useTranslation();
-  const [code, setCode] = useState('');
-  const [result, setResult] = useState<{ ok: boolean; message: string; detail?: RedeemResult } | null>(null);
-
-  async function redeem() {
-    try {
-      const r = await staffApi.redeem(regionId, code.replace(/\s+/g, ''));
-      setResult({ ok: true, message: t('staff.redeemOk', { title: localized(r.title, i18n.language) }), detail: r });
-      setCode('');
-    } catch (e) {
-      const codeErr = e instanceof ApiError ? e.code : 'offline';
-      setResult({ ok: false, message: t(`staff.redeemError.${codeErr}`, { defaultValue: codeErr }) });
-    }
-  }
-
-  return (
-    <section className="card">
-      <h2>{t('staff.redeemTitle')}</h2>
-      <form
-        className="inline-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void redeem();
-        }}
-      >
-        <label className="field grow">
-          <span>{t('staff.code')}</span>
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" dir="ltr" />
-        </label>
-        <button className="btn primary" type="submit" disabled={code.replace(/\s+/g, '').length < 4}>
-          {t('staff.redeem')}
-        </button>
-      </form>
-      {result && (
-        <p className={result.ok ? 'banner banner-ok' : 'banner banner-error'} role="status">
-          {result.message}
-          {result.detail?.test && ` · ${t('rewards.test')}`}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function PointsList({ items, onChange }: { items: CommunityPoiRow[]; onChange: () => void }) {
-  const { t, i18n } = useTranslation();
-  if (items.length === 0) return <p className="muted">{t('staff.noPoints')}</p>;
-  return (
-    <ul className="list card">
-      {items.map((p) => (
-        <li key={p.id} className={p.hidden ? 'hidden-row' : ''}>
-          <div>
-            <strong>{p.name}</strong>
-            <p className="muted small">
-              {t(`layers.${p.type}`)} · <span dir="ltr">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</span> ·{' '}
-              {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(p.createdAt))}
-            </p>
-          </div>
-          <button className="btn small" onClick={() => void staffApi.setPoiHidden(p.id, !p.hidden).then(onChange)}>
-            {p.hidden ? t('staff.show') : t('staff.hide')}
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }

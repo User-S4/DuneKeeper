@@ -18,7 +18,7 @@ Restart the API after editing `.env`. Every analysed photo is a paid API call.
 
 ## 1. Photo test (at a desk)
 
-Staff dashboard, **Photo test** tab (`/staff?tab=lab`).
+Staff dashboard, **Settings → Photo test** (`/staff?tab=lab`). It uses the ground setting and extra AI instructions saved in the dashboard.
 
 - Drop in up to 12 photos, or a short video. The app takes evenly spaced frames from a video (4–12, your choice), skipping the first and last moments.
 - Photos are resized and compressed exactly like live scan frames before they are sent.

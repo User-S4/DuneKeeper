@@ -40,7 +40,7 @@ Set `APP_PROFILE` in `.env`.
 | Profile      | Location / camera     | Regions                             | Vision        | Notes                                                    |
 | ------------ | --------------------- | ----------------------------------- | ------------- | -------------------------------------------------------- |
 | `sim`        | Simulated             | Demo packs, always falls back to demo | Mock allowed  | Tap the map to move the simulated device. Debug panel on. |
-| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points on the spot. Rewards are test-only. |
+| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points on the spot. Rewards are test-only. The app opens as production preview; dev mode needs `DEV_TOKEN`. |
 | `production` | Real device           | Live packs only, by GPS             | Real provider | No debug tools, stricter verification.                   |
 
 ## Region packs
@@ -57,7 +57,7 @@ Set `VLM_PROVIDER` to `mock`, `anthropic`, `openai` or `gemini`, plus the matchi
 ## How campsite verification works
 
 1. **Arrival check-in:** the camper checks in where they set up camp.
-2. **Departure scan:** one guided 360° turn with the phone upright and tilted down, so each photo shows the ground and the horizon. An arrow, a speed gauge and a tilt guide keep every scan the same shape; turning too fast, tilting too far or stopping asks the camper to start again. The app keeps the sharpest frame at every 30° (12 downsized JPEGs), stamped with time, turn angle, tilt, heading and GPS. Camper scans never accept gallery photos or files. Phones without a gyroscope are guided by the compass; with neither, the app captures on a timer and the case goes to staff review. Details: [docs/guided-scan.md](docs/guided-scan.md).
+2. **Departure scan:** one guided 360° turn with the phone upright and tilted down, so each photo shows the ground and the horizon. An arrow, a speed gauge and a tilt guide keep every scan the same shape; turning too fast, tilting too far or stopping asks the camper to start again. The app keeps the sharpest frame at every 30° (12 downsized JPEGs, up to 1600 px), stamped with time, turn angle, tilt, heading and GPS. Camper scans never accept gallery photos or files. Phones without a gyroscope are guided by the compass; with neither, the app captures on a timer and the case goes to staff review. Details: [docs/guided-scan.md](docs/guided-scan.md).
 3. **Offline queue:** scans, refills, check-ins and status reports are stored on the device and sent in order once there is signal. A scan is sent as its details first, then one photo per request, so a weak signal only ever resends one photo and an interrupted upload resumes where it stopped.
 4. **Rules first:** deterministic checks run before any model call:
    - enough frames, timestamps consistent, sync delay within limit

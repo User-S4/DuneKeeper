@@ -1,74 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cameraErrorCode, openRearCamera, stopStream, type CameraError } from '../capture/camera';
+import { createQrDecoder } from '../capture/qrDecoder';
 import { parseStationToken } from '../lib/qr';
 
-interface BarcodeDetectorLike {
-  detect(source: CanvasImageSource): Promise<Array<{ rawValue: string }>>;
-}
-declare global {
-  interface Window {
-    BarcodeDetector?: {
-      new (opts: { formats: string[] }): BarcodeDetectorLike;
-      getSupportedFormats?: () => Promise<string[]>;
-    };
-  }
-}
+const PAUSE_MS = 150;
 
-export function barcodeDetectorAvailable(): boolean {
-  return typeof window !== 'undefined' && !!window.BarcodeDetector;
-}
-
-/**
- * In-app QR scanning where the browser has BarcodeDetector (Chrome on Android).
- * Elsewhere (notably iOS Safari) the printed code is a URL, so the phone's own camera app
- * opens the app directly at the refill route.
- */
+/** Scans a QR code inside the app, on any phone with a camera. */
 export function QrScanner({ onToken, onClose }: { onToken: (token: string) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState<CameraError | 'no_detector' | null>(barcodeDetectorAvailable() ? null : 'no_detector');
-  const doneRef = useRef(false);
+  const [error, setError] = useState<CameraError | 'no_reader' | null>(null);
+  const onTokenRef = useRef(onToken);
+  onTokenRef.current = onToken;
 
   useEffect(() => {
-    if (!barcodeDetectorAvailable()) return;
     let stream: MediaStream | null = null;
-    let timer: number | null = null;
-    let cancelled = false;
-    const detector = new window.BarcodeDetector!({ formats: ['qr_code'] });
+    let timer: number | undefined;
+    let stopped = false;
 
-    openRearCamera()
-      .then(async (s) => {
-        if (cancelled) return stopStream(s);
-        stream = s;
-        const video = videoRef.current!;
-        video.srcObject = s;
-        await video.play().catch(() => {});
-        timer = window.setInterval(async () => {
-          if (doneRef.current || video.readyState < 2) return;
-          try {
-            const codes = await detector.detect(video);
-            for (const c of codes) {
-              const token = parseStationToken(c.rawValue);
-              if (token && !doneRef.current) {
-                doneRef.current = true;
-                navigator.vibrate?.(60);
-                onToken(token);
-              }
-            }
-          } catch {
-            /* transient detect failure; keep scanning */
-          }
-        }, 300);
-      })
-      .catch((err) => setError(cameraErrorCode(err)));
+    void (async () => {
+      // Both at once: asking for the camera right away keeps it tied to the tap that opened the scanner.
+      const reader = createQrDecoder().catch(() => null);
+      try {
+        stream = await openRearCamera();
+      } catch (err) {
+        if (!stopped) setError(cameraErrorCode(err));
+        return;
+      }
+      if (stopped) return stopStream(stream);
+      const video = videoRef.current!;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      const decode = await reader;
+      if (stopped) return;
+      if (!decode) {
+        stopStream(stream);
+        setError('no_reader');
+        return;
+      }
+      // Look again only after the last look has finished, so a slow phone is never swamped.
+      const look = async () => {
+        const text = video.readyState >= 2 ? await decode(video).catch(() => null) : null;
+        if (stopped) return;
+        const token = text ? parseStationToken(text) : null;
+        if (token) {
+          stopped = true;
+          navigator.vibrate?.(60);
+          onTokenRef.current(token);
+          return;
+        }
+        timer = window.setTimeout(look, PAUSE_MS);
+      };
+      void look();
+    })();
 
     return () => {
-      cancelled = true;
-      if (timer !== null) window.clearInterval(timer);
+      stopped = true;
+      window.clearTimeout(timer);
       stopStream(stream);
     };
-  }, [onToken]);
+  }, []);
 
   return (
     <div className="scanner">
@@ -80,7 +72,7 @@ export function QrScanner({ onToken, onClose }: { onToken: (token: string) => vo
           <div className="reticle" aria-hidden />
         </div>
       )}
-      <button className="btn ghost" onClick={onClose}>
+      <button type="button" className="btn ghost" onClick={onClose}>
         {t('common.close')}
       </button>
     </div>

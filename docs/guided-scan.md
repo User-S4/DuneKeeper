@@ -42,7 +42,7 @@ Phone main cameras are roughly 69° on the long side of the sensor. In portrait 
 - **Camera stream:** request 4:3 (1280×960) instead of today's 16:9 (1280×720). In portrait that gives about **54° wide**, against about 42° for a cropped 16:9 stream, and keeps the full **~69° tall**.
 - **Target tilt:** **25° below the horizon.** A 69° tall view centred there covers from about 59° below to 9° above the horizon. For someone holding the phone at 1.5 m, the ground is visible from about **0.9 m out to the horizon**, with a strip of sky as a reference.
 - **Frame step:** one frame every **30°**, so **12 frames**. With a 54° wide view, neighbouring frames overlap by about 45%, so every spot on the ground shows up in at least two frames.
-- **Frame size:** encoded at the current keyframe size, 1024 px tall × 768 px wide, JPEG quality 0.72. (See open questions on small litter.)
+- **Frame size:** 1600 px tall × 1200 px wide (if the camera gives that much), JPEG quality 0.72, or 0.5 for a photo over 600 KB. (See open questions on small litter.)
 
 ## Measuring the turn
 
@@ -109,7 +109,7 @@ These counts are useful for tuning the bands from real scans, and as a soft sign
 ## Cost and size
 
 - **Model calls:** each scan has 12 frames instead of 6, so it costs twice as many vision-model calls.
-- **Upload:** about 12 × 100–150 KB ≈ 1.2–1.8 MB per scan.
+- **Upload:** about 12 × 200–600 KB ≈ 2.5–7 MB per scan, one photo per request.
 
 ## Where the code is
 
@@ -134,6 +134,6 @@ These counts are useful for tuning the bands from real scans, and as a soft sign
 
 ## Open questions
 
-1. **Small litter:** at 768 px wide, a cigarette butt 3 m away is about 9 px wide. Is that enough, or should guided scans use 1280 px tall frames (about 40% more upload)? Best answered by the field test.
+1. **Small litter:** photos went from 1024 to 1600 px after the first field tests missed bottle caps, pens and paper scraps, together with instructions to search for small items and, on Gemini, full-detail image reading. A bottle cap is now about 14 px wide at 2 m and 7 px at 5 m, so items that small are still unreliable beyond about 3 m. The improvement was measured on drawn sand only; confirm it with real photos.
 2. **The numbers:** speed bands, tilt target and the 10-of-12 minimum are starting guesses to confirm after the first field test.
 3. **Turn measurement on real phones:** the orientation-based turn is tested with synthetic angles only. The next phone test should confirm, using the readout, that one full turn reads about 360° on both iPhone and Android, and that the haptic tap works on iPhone.

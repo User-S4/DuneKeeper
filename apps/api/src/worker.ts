@@ -4,6 +4,7 @@
 // this code. A cron trigger calls `scheduled` every minute to retry failed photo checks and clean up.
 import { drizzle } from 'drizzle-orm/d1';
 import demoDunes from '../../../regions/demo-dunes/region.json';
+import { AdminStore } from './admin/store';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import type { Db } from './db';
@@ -21,7 +22,7 @@ type Env = Record<string, unknown> & { DB: unknown };
 
 /**
  * Region packs bundled into the Worker. Only tracked (public) packs: private packs are gitignored,
- * so they never reach the GitHub build. The field profile uses the ad-hoc test area and needs none.
+ * so they never reach the GitHub build. Real service areas are made in the dashboard and stored in D1.
  */
 const BUNDLED_PACKS: Array<{ pack: unknown; where: string }> = [{ pack: demoDunes, where: 'regions/demo-dunes/region.json' }];
 
@@ -39,7 +40,8 @@ function setup(env: Env) {
     const vision = await buildVision(config);
     console.log(`[api] profile=${config.profile.id} vision=${describeVision(vision)}`);
     const pool = new VisionPool(config, vision);
-    const deps: PipelineDeps = { config, db, regions, vision, visionFor: (s) => pool.forSettings(s) };
+    const admin = new AdminStore(db, regions, config.profile);
+    const deps = { config, db, regions, vision, admin, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s, admin.settings) };
     const app = createApp({ ...deps, pool, defer: (c, task) => c.executionCtx.waitUntil(task) });
     return { app, deps };
   })();

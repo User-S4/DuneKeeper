@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEV_SETTINGS_HEADER, encodeDevSettings, type DevSettings } from '@app/shared';
+import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type DevSettings } from '@app/shared';
 import { MockVisionProvider, type FrameInput, type VisionProvider } from '@app/vlm';
-import { checkIn, get, json, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
+import { checkIn, get, json, makePrivatePackDir, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
 
 const base = '/api/regions/demo-dunes/submissions';
 const DEV: DevSettings = { mode: 'dev', camera: 'simulated' };
@@ -100,5 +100,78 @@ describe('dev mode', () => {
     const prod = makeTestApp('production');
     expect((await json(await get(prod, '/api/config'))).devAllowed).toBe(false);
     expect((await get(prod, '/api/dev/options')).status).toBe(404);
+  });
+});
+
+describe('dev mode password', () => {
+  const locked = { [DEV_TOKEN_HEADER]: '' };
+  const devHeader = { [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev', camera: 'simulated' }) };
+
+  it('treats a phone without the password as production preview, whatever it asks for', async () => {
+    const t = makeTestApp('field');
+    const ci = await checkIn(t, 'demo-dunes', undefined, new Date(Date.now() - 10 * 60_000));
+    const sub = await json(await post(t, base, { ...makeSubmission(ci), dev: { ...DEV, locationChecks: false } }, undefined, { ...locked, ...devHeader }));
+    expect((await result(t, sub.id)).reasons).toContain('check:checkin_age');
+
+    const point = { clientId: crypto.randomUUID(), type: 'bin', name: 'Bin', location: [-4.012, 31.135], createdAt: new Date().toISOString() };
+    expect((await post(t, '/api/regions/demo-dunes/pois', point, undefined, { ...locked, ...devHeader })).status).toBe(403);
+    expect((await post(t, '/api/regions/demo-dunes/pois', point, undefined, devHeader)).status).toBe(201);
+  });
+
+  it('checks the password through the options request, and is off until one is set', async () => {
+    const t = makeTestApp('field');
+    expect((await json(await get(t, '/api/config'))).devLock).toBe('password');
+    expect((await get(t, '/api/dev/options', undefined, { [DEV_TOKEN_HEADER]: 'wrong-password' })).status).toBe(401);
+    expect((await get(t, '/api/dev/options')).status).toBe(200);
+
+    const unset = makeTestApp('field', { devToken: undefined });
+    expect((await json(await get(unset, '/api/config'))).devLock).toBe('unset');
+    expect((await get(unset, '/api/dev/options')).status).toBe(401);
+    expect((await get(unset, '/api/dev/options', undefined, locked)).status).toBe(401);
+
+    const sim = makeTestApp('sim', { devToken: undefined });
+    expect((await json(await get(sim, '/api/config'))).devLock).toBe('open');
+    expect((await get(sim, '/api/dev/options', undefined, locked)).status).toBe(200);
+  });
+});
+
+describe('points placed anywhere in dev mode', () => {
+  const dev = { [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev' }) };
+  const here = 'adhoc~20.00~10.00';
+  const far: [number, number] = [12.5, 22.5];
+
+  it('stores a far-away point, shows it here and to someone who arrives there', async () => {
+    const t = makeTestApp('field');
+    const body = { clientId: crypto.randomUUID(), type: 'refill_station', name: 'Far tap', location: far, createdAt: new Date().toISOString() };
+    const plain = await post(t, `/api/regions/${here}/pois`, body);
+    expect(plain.status).toBe(422); // campers still add points only inside their area
+    const { id } = await json(await post(t, `/api/regions/${here}/pois`, body, undefined, dev));
+
+    const ids = async (area: string) => (await json(await get(t, `/api/regions/${area}/pois`))).pois.map((p: { id: string }) => p.id);
+    expect(await ids(here)).toEqual([id]);
+    const there = (await json(await get(t, `/api/regions/resolve?lat=${far[1] + 0.05}&lng=${far[0]}`))).region.id;
+    expect(await ids(there)).toEqual([id]);
+    expect(await ids('adhoc~40.00~40.00')).toEqual([]);
+
+    // A refill and a status report work from the area around it.
+    const now = new Date().toISOString();
+    const refill = await json(await post(t, `/api/regions/${there}/refills`, { clientId: crypto.randomUUID(), qrToken: id, scannedAt: now, location: far, accuracy: 5 }));
+    expect(refill.accepted).toBe(true);
+    await post(t, `/api/regions/${there}/reports`, { clientId: crypto.randomUUID(), poiId: id, water: 'low', reportedAt: now, location: far });
+    expect((await json(await get(t, `/api/regions/${here}/pois`))).pois[0].latestReport.water).toBe('low');
+  });
+
+  it('gives dev mode a test area even where the dashboard switched them off', async () => {
+    const t = makeTestApp('field');
+    t.regions.setManaged([], [], false);
+    expect(t.regions.resolve(far).region).toBeNull();
+    expect(t.regions.resolve(far, true).match).toBe('adhoc');
+  });
+
+  it('lists public areas with their points for use without signal', async () => {
+    const t = makeTestApp('field', { privDir: makePrivatePackDir() });
+    const { areas } = await json(await get(t, '/api/regions/offline'));
+    expect(areas.map((a: { region: { id: string } }) => a.region.id)).toEqual(['demo-dunes']);
+    expect(areas[0].pois.length).toBeGreaterThan(0);
   });
 });

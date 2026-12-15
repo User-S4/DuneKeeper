@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROFILES, type ProfileId, type ProfileSettings, type SimScenario } from '@app/shared';
+import { DEV_TOKEN_HEADER, PROFILES, type ProfileId, type ProfileSettings, type SimScenario } from '@app/shared';
 import { MockVisionProvider, type VisionProvider } from '@app/vlm';
+import { AdminStore } from './admin/store';
 import { createApp } from './app';
 import { VisionPool } from './vision-setup';
 import type { AppConfig } from './config';
+import type { Db } from './db';
 import { openDb } from './db/node';
 import { REPO_ROOT } from './node-env';
 import { loadRegionDirs } from './regions/load-dirs';
@@ -15,6 +17,8 @@ import { sweep } from './verification/pipeline';
 
 export const DEVICE = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
 export const DEVICE_2 = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d';
+/** Requests from the helpers below carry this, so they may use dev mode. Pass `{ [DEV_TOKEN_HEADER]: '' }` for a camper's phone. */
+export const DEV_TOKEN = 'test-dev-password';
 export const DEMO_CENTER: [number, number] = [-4.012, 31.135];
 export const REFILL_A: [number, number] = [-4.021, 31.148];
 
@@ -40,7 +44,7 @@ export function makePrivatePackDir(): string {
 
 export function makeTestApp(
   profileId: ProfileId,
-  opts: { privDir?: string; vision?: VisionProvider; staffToken?: string; profileOverride?: Partial<ProfileSettings> } = {},
+  opts: { privDir?: string; vision?: VisionProvider; staffToken?: string; devToken?: string; profileOverride?: Partial<ProfileSettings>; db?: Db } = {},
 ) {
   const profile = { ...PROFILES[profileId], ...opts.profileOverride };
   const config: AppConfig = {
@@ -51,13 +55,15 @@ export function makeTestApp(
     vision: { provider: 'mock', apiKeys: {}, models: {} },
     corsOrigins: '*',
     staffToken: opts.staffToken,
+    devToken: 'devToken' in opts ? opts.devToken : DEV_TOKEN,
   };
   const regions = new RegionRegistry(profile, () => {});
   loadRegionDirs(regions, config.regionDirs, REPO_ROOT);
-  const db = openDb(':memory:');
+  const db = opts.db ?? openDb(':memory:');
   const vision = opts.vision ?? new MockVisionProvider({ latencyMs: 0, honourHints: profileId === 'sim' });
   const pool = new VisionPool(config, vision);
-  const deps = { config, db, regions, vision, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s) };
+  const admin = new AdminStore(db, regions, profile);
+  const deps = { config, db, regions, vision, admin, visionFor: (s: Parameters<VisionPool['forSettings']>[0]) => pool.forSettings(s, admin.settings) };
   // Background work (photo analysis) is tracked so tests can wait for it.
   const pending = new Set<Promise<unknown>>();
   const app = createApp({
@@ -84,13 +90,13 @@ export const json = async (res: Response) => (await res.json()) as any;
 export function post(t: TestApp, path: string, body: unknown, device = DEVICE, headers: Record<string, string> = {}) {
   return t.app.request(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-device-id': device, ...headers },
+    headers: { 'content-type': 'application/json', 'x-device-id': device, [DEV_TOKEN_HEADER]: DEV_TOKEN, ...headers },
     body: JSON.stringify(body),
   });
 }
 
 export function get(t: TestApp, path: string, device = DEVICE, headers: Record<string, string> = {}) {
-  return t.app.request(path, { headers: { 'x-device-id': device, ...headers } });
+  return t.app.request(path, { headers: { 'x-device-id': device, [DEV_TOKEN_HEADER]: DEV_TOKEN, ...headers } });
 }
 
 /** Random bytes standing in for a JPEG; size passes the frame-size rule and every frame hashes differently. */

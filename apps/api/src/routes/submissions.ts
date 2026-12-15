@@ -5,14 +5,13 @@ import { bodyLimit } from 'hono/body-limit';
 import {
   CampsiteSubmissionInputSchema,
   CampsiteSubmissionStartSchema,
-  devAllowed,
   SubmissionFrameSchema,
   type CampsiteSubmissionStart,
   type SubmissionStartResponse,
   type SubmissionStatus,
 } from '@app/shared';
 import { schema } from '../db';
-import { requireDevice, type AppDeps, type AppEnv } from '../context';
+import { allowedDev, requireDevice, type AppDeps, type AppEnv } from '../context';
 import { analyzeStoredFrame, finalizeSubmission, precheckSubmission, storeFrame } from '../verification/pipeline';
 
 /** Whole scan in one request (older app versions and tests): 12 frames × ~1.6 MB base64 worst case. */
@@ -63,6 +62,8 @@ export function submissionRoutes(deps: AppDeps) {
     }
 
     const id = randomUUID();
+    // A scan keeps the dev settings it was taken with (sent with it, else the request's).
+    const dev = allowedDev(deps.config, c.get('devUnlocked'), s.dev ?? c.get('dev'));
     const checkin = await db.select().from(schema.checkins).where(eq(schema.checkins.clientId, s.checkinClientId)).get();
     const firstFix = s.frames.find((f) => f.location)?.location ?? null;
     const anchor = checkin ? [checkin.lng, checkin.lat] : firstFix;
@@ -85,8 +86,7 @@ export function submissionRoutes(deps: AppDeps) {
         captureMode: s.scan?.mode ?? null,
         scan: s.scan ? JSON.stringify(s.scan) : null,
         frameCount: s.frames.length,
-        // A scan keeps the dev settings it was taken with (sent with it, else the request's).
-        devSettings: devAllowed(deps.config.profile) && (s.dev ?? c.get('dev')) ? JSON.stringify(s.dev ?? c.get('dev')) : null,
+        devSettings: dev ? JSON.stringify(dev) : null,
       })
       .run();
 

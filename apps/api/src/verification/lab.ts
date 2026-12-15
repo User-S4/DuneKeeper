@@ -68,11 +68,11 @@ export class LabProviders {
 }
 
 /** Analyse photos with the live pipeline's vision step and aggregation, minus the capture rules. */
-export async function runLab(vision: VisionProvider, frames: LabFrame[], profile: ProfileSettings): Promise<LabResult> {
+export async function runLab(vision: VisionProvider, frames: LabFrame[], profile: ProfileSettings, instructions?: string): Promise<LabResult> {
   const started = Date.now();
   const { frameResults } = await analyzeFrames(
     vision,
-    frames.map((f) => ({ imageBase64: f.imageBase64, mimeType: f.mimeType })),
+    frames.map((f) => ({ imageBase64: f.imageBase64, mimeType: f.mimeType, instructions })),
   );
   const decision = aggregate(frameResults, [], labProfile(profile));
   return {

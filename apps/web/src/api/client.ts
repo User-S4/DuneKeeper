@@ -1,4 +1,4 @@
-import { DEV_SETTINGS_HEADER, encodeDevSettings, type Brand, type DevOptions, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type RegionView, type VisionProviderId } from '@app/shared';
+import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type AdminPoint, type AdminPointInput, type AdminSettings, type AdminSettingsInput, type AdminState, type AreaInput, type Brand, type DevLock, type DevOptions, type DevSettings, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type PublicSettings, type RegionView, type VisionProviderId } from '@app/shared';
 import { devSettings } from '../dev/settings';
 import { getDeviceId, readLocal } from '../lib/storage';
 
@@ -26,13 +26,12 @@ const BASE_TIMEOUT_MS = 20_000;
 const PER_100KB_MS = 4_000;
 const MAX_TIMEOUT_MS = 180_000;
 
-/** Dev mode settings travel with every request; a production server ignores them. */
-function devHeader(): Record<string, string> {
-  const s = devSettings.get();
-  return s ? { [DEV_SETTINGS_HEADER]: encodeDevSettings(s) } : {};
+/** The mode and dev settings travel with every request, with the password in dev mode; a production server ignores them. */
+function devHeaders(s: DevSettings): Record<string, string> {
+  return { [DEV_SETTINGS_HEADER]: encodeDevSettings(s), ...(s.mode === 'dev' && devSettings.token() ? { [DEV_TOKEN_HEADER]: devSettings.token() } : {}) };
 }
 
-async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: number, dev: DevSettings = devSettings.get()): Promise<T> {
   const size = typeof init.body === 'string' ? init.body.length : 0;
   const timeout = timeoutMs ?? Math.min(MAX_TIMEOUT_MS, BASE_TIMEOUT_MS + Math.ceil(size / 100_000) * PER_100KB_MS);
   let res: Response;
@@ -40,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: numb
     res = await fetch(`${BASE}${path}`, {
       ...init,
       signal: AbortSignal.timeout(timeout),
-      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...devHeader(), ...init.headers },
+      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...devHeaders(dev), ...init.headers },
     });
   } catch (err) {
     // Without a timeout a stalled connection would hang forever and block the outbox behind it.
@@ -55,7 +54,8 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: numb
 }
 
 export const apiGet = <T>(path: string) => request<T>(path);
-export const apiPost = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+/** `dev`: the mode something was recorded in, when that can differ from the current one. */
+export const apiPost = <T>(path: string, body: unknown, dev?: DevSettings) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }, undefined, dev);
 
 export interface RuntimeConfig {
   brand: Brand;
@@ -63,14 +63,27 @@ export interface RuntimeConfig {
   profile: ProfileSettings;
   /** The server's own profile. */
   serverProfile: ProfileSettings;
+  /** Settings from the dashboard that phones need (missing in a copy cached by an older version). */
+  settings?: PublicSettings;
   /** The server accepts dev mode (any profile but production). */
   devAllowed: boolean;
+  devLock?: DevLock;
+  /** People outside every area get a temporary test area. */
+  testAreas?: boolean;
   vision: { provider: VisionProviderId; model: string };
 }
 
+/** What the server sends; the phone works out the rest. */
+export type ServerConfig = Omit<RuntimeConfig, 'serverProfile'>;
+
 export interface RegionResolution {
   region: RegionView | null;
-  match: 'contains' | 'fallback-demo' | 'adhoc' | 'none';
+  /** 'unknown': no signal, and this place is not saved on the phone. */
+  match: 'contains' | 'fallback-demo' | 'adhoc' | 'none' | 'unknown';
+}
+
+export interface OfflineAreas {
+  areas: Array<{ region: RegionView; pois: PoiView[] }>;
 }
 
 const r = (regionId: string) => `/api/regions/${encodeURIComponent(regionId)}`;
@@ -84,9 +97,12 @@ export const paths = {
 };
 
 export const api = {
-  config: () => request<Omit<RuntimeConfig, 'serverProfile'>>('/api/config'),
+  config: () => request<ServerConfig>('/api/config'),
   devOptions: () => request<DevOptions>('/api/dev/options'),
-  resolveRegion: (pt: LngLat | null) => request<RegionResolution>(pt ? `/api/regions/resolve?lat=${pt[1]}&lng=${pt[0]}` : '/api/regions/resolve'),
+  /** Fails with 401 when the password is wrong. */
+  checkDevToken: (token: string) => request<DevOptions>('/api/dev/options', { headers: { [DEV_TOKEN_HEADER]: token } }),
+  offlineAreas: () => request<OfflineAreas>('/api/regions/offline'),
+  resolveRegion: (pt: LngLat | null) => request<RegionResolution>(pt ? `/api/regions/resolve?lat=${pt[1]}&lng=${pt[0]}` : '/api/regions/resolve', {}, 10_000),
   pois: (regionId: string) => request<{ pois: PoiView[] }>(`${r(regionId)}/pois`),
   me: (regionId: string) => request<MySummary>(`${r(regionId)}/me`),
   claim: (regionId: string, rewardId: string) =>
@@ -115,12 +131,33 @@ export const staffApi = {
     staffRequest<{ status: string }>(`/submissions/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision, note }) }),
   redeem: (regionId: string, code: string) =>
     staffRequest<RedeemResult>(`/${encodeURIComponent(regionId)}/redeem`, { method: 'POST', body: JSON.stringify({ code }) }),
-  communityPois: (regionId: string) => staffRequest<{ items: CommunityPoiRow[] }>(`/${encodeURIComponent(regionId)}/community-pois`),
-  stationCodes: (regionId: string) =>
-    staffRequest<{ items: Array<{ poiId: string; name: { en: string; [k: string]: string }; token: string; shortCode: string }> }>(`/${encodeURIComponent(regionId)}/station-codes`),
   setPoiHidden: (id: string, hidden: boolean) =>
     staffRequest<{ ok: boolean }>(`/community-pois/${encodeURIComponent(id)}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }),
 };
+
+const areaPath = (areaId: string) => `/admin/areas/${encodeURIComponent(areaId)}`;
+const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => staffRequest<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+/** Dashboard management: areas, points and codes, settings. */
+export const adminApi = {
+  state: () => staffRequest<AdminState>('/admin/state'),
+  saveSettings: (s: AdminSettingsInput) => send<{ settings: AdminSettings }>('PUT', '/admin/settings', s),
+  saveArea: (id: string | null, a: AreaInput) => send<{ id: string }>(id ? 'PUT' : 'POST', id ? areaPath(id) : '/admin/areas', a),
+  deleteArea: (id: string) => send<unknown>('DELETE', areaPath(id)),
+  points: (areaId: string) => staffRequest<AreaPoints>(`${areaPath(areaId)}/points`),
+  savePoint: (areaId: string, id: string | null, p: AdminPointInput) => send<{ id: string }>(id ? 'PUT' : 'POST', `${areaPath(areaId)}/points${id ? `/${encodeURIComponent(id)}` : ''}`, p),
+  importPoints: (areaId: string, points: AdminPointInput[]) => send<{ added: number }>('POST', `${areaPath(areaId)}/points/import`, { points }),
+  deletePoint: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/points/${encodeURIComponent(id)}`),
+  adoptPoint: (areaId: string, id: string) => send<{ id: string }>('POST', `${areaPath(areaId)}/visitor-points/${encodeURIComponent(id)}/adopt`),
+};
+
+export interface AreaPoints {
+  points: AdminPoint[];
+  /** Shipped with the app: read-only. */
+  builtIn: AdminPoint[];
+  /** Added by campers or testers; "active" = shown on the map. */
+  visitors: AdminPoint[];
+}
 
 export interface StaffStats {
   region: Pick<RegionView, 'id' | 'name' | 'center' | 'defaultZoom' | 'boundary'>;
@@ -158,15 +195,4 @@ export interface RedeemResult {
   test: boolean;
   claimedAt: string;
   redeemedAt: string;
-}
-
-export interface CommunityPoiRow {
-  id: string;
-  regionId: string;
-  type: string;
-  name: string;
-  lng: number;
-  lat: number;
-  createdAt: string;
-  hidden: boolean;
 }

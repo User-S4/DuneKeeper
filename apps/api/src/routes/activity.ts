@@ -92,6 +92,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
     let reason: RefillRejectReason | null = null;
 
     if (!station) reason = 'unknown_station';
+    else if (!station.on) reason = 'code_off';
     else if (scannedMs > Date.now() + 5 * 60_000) reason = 'in_future';
     else if (Date.now() - scannedMs > c.get('profile').verification.maxSyncDelayHours * 3_600_000) reason = 'too_old';
     else if (c.get('profile').location !== 'simulated' && locationChecksOn(c.get('dev'))) {
@@ -196,7 +197,6 @@ export function activityRoutes({ db, regions }: AppDeps) {
     const deviceId = c.get('deviceId');
     const region = regions.view(regionId)!;
     const totals = await ledger(db, regionId, deviceId);
-    const titles = new Map(region.rewards.map((r) => [r.id, r]));
 
     const claims: RewardClaim[] = (
       await db
@@ -208,8 +208,8 @@ export function activityRoutes({ db, regions }: AppDeps) {
     ).map((cl) => ({
         id: cl.id,
         rewardId: cl.rewardId,
-        title: titles.get(cl.rewardId)?.title ?? { en: cl.rewardId },
-        kind: titles.get(cl.rewardId)?.kind ?? 'voucher',
+        title: regions.rewardOf(regionId, cl.rewardId)?.title ?? { en: cl.rewardId },
+        kind: regions.rewardOf(regionId, cl.rewardId)?.kind ?? 'voucher',
         code: cl.code,
         claimedAt: cl.claimedAt,
         redeemedAt: cl.redeemedAt,

@@ -6,7 +6,7 @@ import { ApiError, api } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
 import { localized } from '../i18n';
 import { formatRelativeTime } from '../lib/format';
-import { useRuntime } from '../profile/RuntimeContext';
+import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 
 function costText(t: TFunction, r: Reward): string {
   const parts: string[] = [];
@@ -27,7 +27,7 @@ export function RewardsPage() {
     return (
       <div className="page">
         <h1>{t('rewards.title')}</h1>
-        <p className="muted">{t('status.outsideArea')}</p>
+        <p className="muted">{t(areaMessage(resolution))}</p>
       </div>
     );
   }

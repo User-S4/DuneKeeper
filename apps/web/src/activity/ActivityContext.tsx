@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LngLat, MySummary } from '@app/shared';
 import { api, paths } from '../api/client';
+import { saved } from '../lib/offline';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
 import { outbox, type SyncResult } from '../sync/outbox';
@@ -65,14 +66,17 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     if (!regionId || !navigator.onLine) return;
     api
       .me(regionId)
-      .then(setSummary)
+      .then((s) => {
+        setSummary(s);
+        saved.saveSummary(regionId, s);
+      })
       .catch(() => {
         /* offline or server down: keep the last summary */
       });
   }, [regionId]);
 
   useEffect(() => {
-    setSummary(null);
+    setSummary(regionId ? saved.summary(regionId) : null);
     setCheckin(regionId ? readCheckin(regionId) : null);
     refreshSummary();
     const t = window.setInterval(() => {

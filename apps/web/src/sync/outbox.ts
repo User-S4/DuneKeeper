@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { CampsiteSubmissionInput, SubmissionStartResponse } from '@app/shared';
+import type { CampsiteSubmissionInput, DevSettings, SubmissionStartResponse } from '@app/shared';
 import { ApiError, NetworkError, apiPost } from '../api/client';
+import { devSettings } from '../dev/settings';
 import { BlurUnavailableError, blurPeople, needsBlurBeforeUpload } from '../privacy/blur';
 
 export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
@@ -16,6 +17,8 @@ export interface OutboxItem {
   attempts: number;
   state: 'pending' | 'failed';
   lastError?: string;
+  /** The mode and settings it was recorded in: it may be sent after the app has switched mode. */
+  dev?: DevSettings;
 }
 
 export interface SyncResult {
@@ -84,7 +87,7 @@ async function uploadScan(item: OutboxItem, onProgress: (done: number, total: nu
   const { frames, ...rest } = item.body as CampsiteSubmissionInput;
   // Dev mode can switch the blur off (e.g. to check what the AI sees); it is on otherwise.
   const blur = rest.dev?.mode !== 'dev' || rest.dev.blurPeople !== false;
-  const start = await apiPost<SubmissionStartResponse>(item.path, { ...rest, frames: frames.map(({ imageBase64: _image, ...meta }) => meta) });
+  const start = await apiPost<SubmissionStartResponse>(item.path, { ...rest, frames: frames.map(({ imageBase64: _image, ...meta }) => meta) }, item.dev);
   // Already decided, e.g. rejected on the details alone: no photos to send.
   if (!OPEN.has(start.status)) return start;
   const have = new Set(start.received);
@@ -99,7 +102,7 @@ async function uploadScan(item: OutboxItem, onProgress: (done: number, total: nu
       if (blurred.regions === null) throw new BlurUnavailableError();
       body = { ...frame, imageBase64: blurred.base64, mimeType: blurred.regions ? 'image/jpeg' : frame.mimeType, blurredRegions: blurred.regions };
     }
-    const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, body);
+    const r = await apiPost<{ stored: boolean; status: string }>(`${item.path}/${start.id}/frames/${i}`, body, item.dev);
     have.add(i);
     onProgress(have.size, frames.length);
     if (!OPEN.has(r.status)) break;
@@ -168,7 +171,7 @@ class Outbox {
   }
 
   async enqueue<B extends { clientId: string }>(kind: OutboxKind, regionId: string, path: string, body: B): Promise<OutboxItem> {
-    const item: OutboxItem = { id: body.clientId, kind, regionId, path, body, createdAt: new Date().toISOString(), attempts: 0, state: 'pending' };
+    const item: OutboxItem = { id: body.clientId, kind, regionId, path, body, createdAt: new Date().toISOString(), attempts: 0, state: 'pending', dev: devSettings.get() };
     await put(item);
     await this.reload();
     void this.sync();
@@ -223,7 +226,7 @@ class Outbox {
                 this.uploadProgress.set(item.id, { done, total });
                 this.emit();
               })
-            : await apiPost(item.path, item.body);
+            : await apiPost(item.path, item.body, item.dev);
         this.uploadProgress.delete(item.id);
         await remove(item.id);
         this.failures = 0;

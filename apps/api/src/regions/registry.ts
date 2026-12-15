@@ -1,18 +1,21 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, or } from 'drizzle-orm';
 import { schema, type Db } from '../db';
 import {
   RegionPackSchema,
-  RegionRulesSchema,
   bboxOfArea,
-  circlePolygon,
   pointInArea,
   pointInBBox,
+  testAreaAt,
+  testAreaOf,
+  ADHOC_PREFIX,
+  type AdminPoint,
   type BBox,
   type LngLat,
   type LocalizedText,
   type ProfileSettings,
   type RegionPack,
   type RegionView,
+  type Reward,
 } from '@app/shared';
 
 export interface RefillStation {
@@ -23,6 +26,9 @@ export interface RefillStation {
   shortCode: string;
   name: LocalizedText;
   location: LngLat;
+  /** Every code that logs a refill here, and codes that belong here but are switched off. */
+  accepts: string[];
+  off: string[];
 }
 
 const SHORT_CODE_MIN = 100;
@@ -38,8 +44,20 @@ function fnv1a(s: string): number {
   return h >>> 0;
 }
 
-const ADHOC_RADIUS_M = 30_000;
-const ADHOC_PREFIX = 'adhoc~';
+/** A three-digit number derived from an id; a clash takes the next free one. */
+export function freeNumber(id: string, used: ReadonlySet<string>): string {
+  let n = SHORT_CODE_MIN + (fnv1a(id) % SHORT_CODE_SPAN);
+  for (let tries = 0; used.has(String(n)) && tries < SHORT_CODE_SPAN; tries++) n = SHORT_CODE_MIN + ((n - SHORT_CODE_MIN + 1) % SHORT_CODE_SPAN);
+  return String(n);
+}
+
+/** An area made in the dashboard. */
+export interface ManagedArea {
+  pack: RegionPack;
+  active: boolean;
+  /** Rewards that were removed, kept so codes claimed earlier still show a name. */
+  retiredRewards: Reward[];
+}
 
 interface LoadedPack {
   pack: RegionPack;
@@ -53,7 +71,12 @@ export interface RegionResolution {
 }
 
 export class RegionRegistry {
+  /** Packs shipped as files. */
   private readonly packs = new Map<string, LoadedPack>();
+  /** Areas and points from the dashboard, replaced whenever the admin store reloads. */
+  private managed = new Map<string, ManagedArea & LoadedPack>();
+  private adminPoints = new Map<string, AdminPoint[]>();
+  private testAreas: boolean | undefined;
 
   constructor(
     private readonly profile: ProfileSettings,
@@ -85,6 +108,71 @@ export class RegionRegistry {
     return true;
   }
 
+  /** Replace everything that comes from the dashboard. `testAreas`: the setting, undefined when never set. */
+  setManaged(areas: ManagedArea[], points: AdminPoint[], testAreas: boolean | undefined): void {
+    this.managed = new Map(areas.map((a) => [a.pack.id, { ...a, bbox: bboxOfArea(a.pack.boundary) }]));
+    this.adminPoints = new Map();
+    for (const p of points) {
+      const list = this.adminPoints.get(p.regionId);
+      if (list) list.push(p);
+      else this.adminPoints.set(p.regionId, [p]);
+    }
+    this.testAreas = testAreas;
+  }
+
+  managedAreas(): ManagedArea[] {
+    return [...this.managed.values()];
+  }
+
+  /** File packs this profile can see. */
+  builtInPacks(): RegionPack[] {
+    return this.visiblePacks().map((p) => p.pack);
+  }
+
+  /** Dashboard points of an area, including switched-off ones. */
+  pointsOf(regionId: string): AdminPoint[] {
+    return this.adminPoints.get(regionId) ?? [];
+  }
+
+  /**
+   * Whether people outside every area get a temporary test area. Only on servers whose profile has
+   * them; by default they stop as soon as the first service area is switched on.
+   */
+  testAreasOn(): boolean {
+    if (this.profile.regionFallback !== 'adhoc') return false;
+    return this.testAreas ?? ![...this.managed.values()].some((a) => a.active);
+  }
+
+  /**
+   * Areas a phone keeps for use without signal: the dashboard's active ones, and public packs.
+   * Private packs are left out, since anyone can ask for this list.
+   */
+  offlineAreas(): RegionView[] {
+    const own = [...this.managed.values()].filter((a) => a.active).map((a) => toView(a.pack));
+    return [...own, ...this.builtInPacks().filter((p) => !p.private).map(toView)];
+  }
+
+  /**
+   * Points added from the app, in the order they were added. A point belongs to the area it was
+   * added from. On a test server it also shows in every area that contains it, so a point placed
+   * far away is there when someone arrives, and test areas around nearby spots share their points.
+   */
+  async communityPoints(regionId: string, db: Db): Promise<Array<typeof schema.communityPois.$inferSelect>> {
+    const t = schema.communityPois;
+    const order = [asc(t.createdAt), asc(t.id)] as const;
+    const area = this.profile.regionFallback === 'adhoc' ? this.view(regionId) : undefined;
+    if (!area) return db.select().from(t).where(eq(t.regionId, regionId)).orderBy(...order).all();
+    const box = bboxOfArea(area.boundary);
+    const near = and(gte(t.lng, box[0]), lte(t.lng, box[2]), gte(t.lat, box[1]), lte(t.lat, box[3]));
+    const rows = await db.select().from(t).where(or(eq(t.regionId, regionId), near)).orderBy(...order).all();
+    return rows.filter((r) => r.regionId === regionId || pointInArea([r.lng, r.lat], area.boundary));
+  }
+
+  /** A reward by id, including removed ones. */
+  rewardOf(regionId: string, rewardId: string): Reward | undefined {
+    return this.view(regionId)?.rewards.find((r) => r.id === rewardId) ?? this.managed.get(regionId)?.retiredRewards.find((r) => r.id === rewardId);
+  }
+
   /** Log what was loaded and what this profile can see. */
   logLoaded(): void {
     const visible = this.visiblePacks().map((p) => p.pack.id);
@@ -96,14 +184,25 @@ export class RegionRegistry {
   }
 
   getPack(id: string): RegionPack | undefined {
+    const own = this.managed.get(id);
+    if (own) return own.pack;
     const p = this.packs.get(id);
     return p && this.profile.regionKinds.includes(p.pack.kind) ? p.pack : undefined;
   }
 
-  /** Pick the region for a device position, applying the profile's fallback rule. */
-  resolve(pt: LngLat | null): RegionResolution {
+  /**
+   * Pick the region for a device position, applying the profile's fallback rule. Dev mode
+   * (`alwaysTestArea`) works anywhere on a test server, whatever the test-area setting says.
+   */
+  resolve(pt: LngLat | null, alwaysTestArea = false): RegionResolution {
     const visible = this.visiblePacks();
     if (pt) {
+      // Dashboard areas first. Where areas overlap, the smaller one is the more specific.
+      const size = (b: BBox) => (b[2] - b[0]) * (b[3] - b[1]);
+      const own = [...this.managed.values()]
+        .filter((a) => a.active && pointInBBox(pt, a.bbox) && pointInArea(pt, a.pack.boundary))
+        .sort((a, b) => size(a.bbox) - size(b.bbox))[0];
+      if (own) return { region: toView(own.pack), match: 'contains' };
       const hit = visible.find((p) => pointInBBox(pt, p.bbox) && pointInArea(pt, p.pack.boundary));
       if (hit) return { region: toView(hit.pack), match: 'contains' };
     }
@@ -113,7 +212,7 @@ export class RegionRegistry {
         return demo ? { region: toView(demo.pack), match: 'fallback-demo' } : { region: null, match: 'none' };
       }
       case 'adhoc':
-        return pt ? { region: adhocRegion(pt), match: 'adhoc' } : { region: null, match: 'none' };
+        return pt && (alwaysTestArea || this.testAreasOn()) ? { region: testAreaAt(pt), match: 'adhoc' } : { region: null, match: 'none' };
       case 'none':
         return { region: null, match: 'none' };
     }
@@ -123,7 +222,7 @@ export class RegionRegistry {
    * Every refill station in a region with the token its QR code carries and a short number
    * printed under the QR, which campers can type when their browser can't scan codes.
    *
-   * Pack stations use their printed qrToken. Where testers may add points, a community refill
+   * Dashboard stations store their own codes. Pack stations use their printed qrToken. Where testers may add points, a community refill
    * point's id is its token, so field tests can print their own codes.
    *
    * Short codes are three digits derived from the station id. Stations are numbered in a fixed
@@ -132,40 +231,47 @@ export class RegionRegistry {
    */
   async refillStations(regionId: string, db: Db): Promise<RefillStation[]> {
     const pack = this.getPack(regionId);
-    const stations: Omit<RefillStation, 'shortCode'>[] = (pack?.pois ?? [])
+    // Dashboard stations carry their own codes, so they never take part in the numbering below.
+    const own = this.pointsOf(regionId).filter((p) => p.type === 'refill_station');
+    const ownStations: RefillStation[] = own.map((p) => ({
+      id: p.id,
+      name: p.name,
+      location: p.location,
+      token: p.codes.find((c) => c.kind === 'qr')?.code ?? '',
+      shortCode: p.codes.find((c) => c.kind === 'number')?.code ?? '',
+      accepts: p.active ? p.codes.filter((c) => c.enabled).map((c) => c.code) : [],
+      off: p.active ? p.codes.filter((c) => !c.enabled).map((c) => c.code) : p.codes.map((c) => c.code),
+    }));
+    const stations: Omit<RefillStation, 'shortCode' | 'accepts' | 'off'>[] = (pack?.pois ?? [])
       .filter((p) => p.type === 'refill_station' && p.qrToken)
       .map((p) => ({ id: p.id, token: p.qrToken as string, name: p.name, location: p.location }));
     if (this.profile.allowCommunityPoiCreation) {
-      const rows = await db
-        .select()
-        .from(schema.communityPois)
-        .where(and(eq(schema.communityPois.regionId, regionId), eq(schema.communityPois.type, 'refill_station'), eq(schema.communityPois.hidden, false)))
-        .orderBy(asc(schema.communityPois.createdAt), asc(schema.communityPois.id))
-        .all();
+      const rows = (await this.communityPoints(regionId, db)).filter((r) => r.type === 'refill_station' && !r.hidden);
       for (const r of rows) stations.push({ id: r.id, token: r.id, name: { en: r.name }, location: [r.lng, r.lat] });
     }
-    const used = new Set<string>();
-    return stations.map((st) => {
-      let n = SHORT_CODE_MIN + (fnv1a(st.id) % SHORT_CODE_SPAN);
-      for (let tries = 0; used.has(String(n)) && tries < SHORT_CODE_SPAN; tries++) n = SHORT_CODE_MIN + ((n - SHORT_CODE_MIN + 1) % SHORT_CODE_SPAN);
-      used.add(String(n));
-      return { ...st, shortCode: String(n) };
+    const used = new Set<string>(own.flatMap((p) => p.codes.map((c) => c.code)));
+    const numbered = stations.map((st) => {
+      const shortCode = freeNumber(st.id, used);
+      used.add(shortCode);
+      return { ...st, shortCode, accepts: [st.token, shortCode], off: [] };
     });
+    return [...ownStations, ...numbered];
   }
 
-  /** Find the refill station a scanned QR token, or a typed short code, belongs to. */
-  async findStationByToken(regionId: string, token: string, db: Db): Promise<{ id: string; location: LngLat } | null> {
+  /** Find the refill station a scanned code, or a typed number, belongs to. `on` is false when that code is switched off. */
+  async findStationByToken(regionId: string, token: string, db: Db): Promise<{ id: string; location: LngLat; on: boolean } | null> {
     const code = token.trim();
-    const hit = (await this.refillStations(regionId, db)).find((st) => st.token === code || st.shortCode === code);
-    return hit ? { id: hit.id, location: hit.location } : null;
+    const all = await this.refillStations(regionId, db);
+    const hit = all.find((st) => st.accepts.includes(code));
+    if (hit) return { id: hit.id, location: hit.location, on: true };
+    const off = all.find((st) => st.off.includes(code));
+    return off ? { id: off.id, location: off.location, on: false } : null;
   }
 
   /** Look up a region by id, including ad-hoc ids built from coordinates. */
   view(id: string): RegionView | undefined {
     if (id.startsWith(ADHOC_PREFIX)) {
-      if (this.profile.regionFallback !== 'adhoc') return undefined;
-      const center = parseAdhocId(id);
-      return center ? adhocRegion(center) : undefined;
+      return this.profile.regionFallback === 'adhoc' ? testAreaOf(id) : undefined;
     }
     const pack = this.getPack(id);
     return pack ? toView(pack) : undefined;
@@ -183,34 +289,5 @@ function toView(pack: RegionPack): RegionView {
     styleUrl: pack.map.styleUrl,
     rules: pack.rules,
     rewards: pack.rewards,
-  };
-}
-
-/** Ad-hoc ids round to ~1 km so nearby testers share one region and its community points. */
-function adhocId(pt: LngLat): string {
-  return `${ADHOC_PREFIX}${pt[1].toFixed(2)}~${pt[0].toFixed(2)}`;
-}
-
-function parseAdhocId(id: string): LngLat | null {
-  const [lat, lng] = id.slice(ADHOC_PREFIX.length).split('~').map(Number);
-  if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  return [lng, lat];
-}
-
-function adhocRegion(pt: LngLat): RegionView {
-  const id = adhocId(pt);
-  const center = parseAdhocId(id) as LngLat;
-  return {
-    id,
-    kind: 'adhoc',
-    name: { en: 'Field test area', ar: 'منطقة اختبار ميداني' },
-    boundary: circlePolygon(center, ADHOC_RADIUS_M),
-    center,
-    defaultZoom: 13,
-    rules: RegionRulesSchema.parse({}),
-    rewards: [
-      { id: 'badge-field-tester', kind: 'badge', title: { en: 'Field Tester', ar: 'مختبر ميداني' }, cost: { bottlesSaved: 0, cleanCampsites: 1 } },
-    ],
   };
 }

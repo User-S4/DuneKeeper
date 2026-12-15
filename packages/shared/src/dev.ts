@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import type { AdminSettings, PublicSettings } from './admin';
 import { PROFILES, type ProfileSettings } from './profiles';
 import { VISION_PROVIDER_IDS } from './vision';
 
 /**
  * Dev mode: on a test deployment (any profile but production) the app can run as
- *   - "dev":     the field profile with every setting adjustable on the phone, or
- *   - "preview": exactly what campers get in production (production thresholds, no debug tools).
+ *   - "preview": exactly what campers get in production (production thresholds, no debug tools). The default.
+ *   - "dev":     the field profile with every setting adjustable on the phone. Needs the DEV_TOKEN password.
  * The chosen settings travel with each request (header) and with each scan (stored with it), so a
  * scan is always judged by the settings it was taken with. A production server ignores them all.
  */
@@ -24,7 +25,7 @@ export const DEV_MODELS: Record<(typeof VISION_PROVIDER_IDS)[number], string[]> 
   mock: ['mock-v1'],
 };
 
-const ModelChoiceSchema = z.object({ provider: z.enum(VISION_PROVIDER_IDS), model: z.string().min(1).max(80) });
+export const ModelChoiceSchema = z.object({ provider: z.enum(VISION_PROVIDER_IDS), model: z.string().min(1).max(80) });
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
 
 const num = (min: number, max: number) => z.number().min(min).max(max);
@@ -76,6 +77,11 @@ declare const TextDecoder: { new (): { decode(b: Uint8Array): string } };
 
 /** Header carrying the dev settings on every request (base64 of the JSON, so any text is safe in a header). */
 export const DEV_SETTINGS_HEADER = 'x-dev-settings';
+/** Header carrying the dev mode password (DEV_TOKEN). */
+export const DEV_TOKEN_HEADER = 'x-dev-token';
+
+/** How dev mode is protected: by a password, not at all (simulator), or switched off until a password is set. */
+export type DevLock = 'password' | 'open' | 'unset';
 
 export function encodeDevSettings(s: DevSettings): string {
   const bytes = new TextEncoder().encode(JSON.stringify(s));
@@ -101,39 +107,68 @@ export function devAllowed(serverProfile: ProfileSettings): boolean {
   return serverProfile.id !== 'production';
 }
 
+/** Drops keys set to undefined, so a cleared setting falls back to the default instead of erasing it. */
+function defined<T extends object>(o: T | undefined): Partial<T> {
+  return Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** Keep settings that depend on each other consistent, whoever changed them. */
+function consistent(p: ProfileSettings): ProfileSettings {
+  const g = p.guidedScan;
+  return {
+    ...p,
+    // With fewer photos per turn, asking for more than there are would make every scan fail.
+    guidedScan: { ...g, minFrames: Math.min(g.minFrames, Math.floor(360 / g.stepDeg)), rateGreenMax: Math.min(g.rateGreenMax, g.rateAmberMax) },
+    verification: { ...p.verification, maxCaptureDurationSec: Math.max(p.verification.maxCaptureDurationSec, g.maxDurationSec + 30) },
+  };
+}
+
+/** A profile with the dashboard's settings on top. */
+export function applyAdminSettings(p: ProfileSettings, a: PublicSettings | null | undefined): ProfileSettings {
+  if (!a) return p;
+  return consistent({
+    ...p,
+    allowCommunityPoiCreation: a.visitorsAddPoints ?? p.allowCommunityPoiCreation,
+    rewardsAreReal: a.rewardsAreReal ?? p.rewardsAreReal,
+    verification: { ...p.verification, ...defined(a.verification) },
+    guidedScan: { ...p.guidedScan, ...defined(a.guidedScan) },
+  });
+}
+
 /**
- * The profile a request or scan is judged by. Preview takes production's rules; dev takes the
+ * The profile a request or scan is judged by. `server` already includes the dashboard's settings.
+ * Preview takes production's rules, with those same dashboard settings on top; dev takes the
  * server's profile with the chosen overrides. Region rules (which packs, the fallback) always stay
  * the server's.
  */
-export function effectiveProfile(server: ProfileSettings, s: DevSettings | null | undefined): ProfileSettings {
+export function effectiveProfile(server: ProfileSettings, s: DevSettings | null | undefined, admin?: PublicSettings | null): ProfileSettings {
   if (!s || !devAllowed(server)) return server;
   if (s.mode === 'preview') {
-    const prod = PROFILES.production;
+    const prod = applyAdminSettings(PROFILES.production, admin);
     return {
       ...server,
       location: 'device',
       camera: 'device',
       allowMockVision: server.allowMockVision,
-      allowCommunityPoiCreation: false,
+      allowCommunityPoiCreation: prod.allowCommunityPoiCreation,
       debugPanel: false,
       verification: { ...prod.verification },
       guidedScan: { ...prod.guidedScan },
     };
   }
-  return {
+  return consistent({
     ...server,
     location: s.location ?? server.location,
     camera: s.camera ?? server.camera,
     debugPanel: true,
-    verification: { ...server.verification, ...s.verification },
-    guidedScan: { ...server.guidedScan, ...s.guidedScan },
-  };
+    verification: { ...server.verification, ...defined(s.verification) },
+    guidedScan: { ...server.guidedScan, ...defined(s.guidedScan) },
+  });
 }
 
-/** Scene setting for a scan (preview always uses the production setting). */
-export function sceneOf(s: DevSettings | null | undefined): SceneMode {
-  return s?.mode === 'dev' ? (s.scene ?? 'desert') : 'desert';
+/** Scene setting for a scan: dev mode's choice, else the dashboard's, else desert. */
+export function sceneOf(s: DevSettings | null | undefined, admin?: AdminSettings | null): SceneMode {
+  return (s?.mode === 'dev' ? s.scene : undefined) ?? admin?.scene ?? 'desert';
 }
 
 /** Whether the location checks run for a scan. */

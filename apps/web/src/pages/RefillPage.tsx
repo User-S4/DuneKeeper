@@ -4,11 +4,11 @@ import { useNavigate, useParams } from 'react-router';
 import { haversineMeters } from '@app/shared';
 import { useActivity } from '../activity/ActivityContext';
 import { useLogRefill } from '../activity/useRefill';
-import { QrScanner, barcodeDetectorAvailable } from '../components/QrScanner';
+import { QrScanner } from '../components/QrScanner';
 import { localized } from '../i18n';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { parseStationToken } from '../lib/qr';
-import { useRuntime } from '../profile/RuntimeContext';
+import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 import { useOutbox } from '../sync/useOutbox';
 
 export function RefillPage() {
@@ -63,7 +63,6 @@ export function RefillPage() {
           {t('refill.scan')}
         </button>
       )}
-      {!barcodeDetectorAvailable() && <p className="muted">{t('refill.useCameraApp')}</p>}
 
       <form
         className="inline-form"
@@ -78,7 +77,7 @@ export function RefillPage() {
       >
         <label className="field grow">
           <span>{t('refill.manualLabel')}</span>
-          <input value={manual} onChange={(e) => setManual(e.target.value)} inputMode="numeric" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <input value={manual} onChange={(e) => setManual(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </label>
         <button className="btn" type="submit" disabled={!parseStationToken(manual)}>
           {t('refill.manualSubmit')}
@@ -142,10 +141,10 @@ export function RefillLanding() {
   const { token } = useParams();
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { resolution, fix, config } = useRuntime();
+  const { resolution, fix } = useRuntime();
   const logRefill = useLogRefill();
   const doneRef = useRef(false);
-  const ready = !!resolution?.region && (!!fix || config?.profile.location === 'simulated');
+  const ready = !!resolution?.region && !!fix;
 
   useEffect(() => {
     if (!token || doneRef.current || !ready) return;
@@ -156,7 +155,7 @@ export function RefillLanding() {
   return (
     <div className="page">
       <h1>{t('refill.title')}</h1>
-      <p className="muted">{t('status.locating')}</p>
+      <p className="muted">{t(fix && resolution && !resolution.region ? areaMessage(resolution) : 'status.locating')}</p>
     </div>
   );
 }

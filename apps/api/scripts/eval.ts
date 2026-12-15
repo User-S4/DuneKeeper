@@ -26,7 +26,7 @@ import { actualLabel, renderReport, scoreEval, type EvalCase } from '../src/eval
 import { runLab } from '../src/verification/lab';
 
 /** Same size and quality as frames captured by the app, so results match live scans. */
-const MAX_EDGE = 1024;
+const MAX_EDGE = 1600;
 const JPEG_QUALITY = 72;
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif', '.tif', '.tiff']);
 const CASE_CONCURRENCY = 2;

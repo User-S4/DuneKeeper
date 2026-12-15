@@ -174,6 +174,43 @@ export const claims = sqliteTable(
   (t) => [uniqueIndex('claims_client').on(t.clientId), uniqueIndex('claims_code').on(t.code), index('claims_device').on(t.regionId, t.deviceId)],
 );
 
+/** Dashboard settings: one JSON document per key (see AdminSettingsSchema). */
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+/** Service areas made in the dashboard. `data` is JSON (see StoredArea in admin/store.ts). */
+export const areas = sqliteTable('areas', {
+  id: text('id').primaryKey(),
+  data: text('data').notNull(),
+  active: integer('active', { mode: 'boolean' }).notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+/** Points managed in the dashboard. They may belong to any area, including built-in and test areas. */
+export const areaPoints = sqliteTable(
+  'area_points',
+  {
+    id: text('id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    type: text('type').notNull(),
+    /** JSON LocalizedText */
+    name: text('name').notNull(),
+    lng: real('lng').notNull(),
+    lat: real('lat').notNull(),
+    operator: text('operator'),
+    active: integer('active', { mode: 'boolean' }).notNull(),
+    /** JSON StationCode[]: the codes that log a refill here. */
+    codes: text('codes').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [index('area_points_region').on(t.regionId)],
+);
+
 export const DDL = `
 CREATE TABLE IF NOT EXISTS community_pois (
   id TEXT PRIMARY KEY,
@@ -310,6 +347,35 @@ CREATE TABLE IF NOT EXISTS claims (
 CREATE UNIQUE INDEX IF NOT EXISTS claims_client ON claims(client_id);
 CREATE UNIQUE INDEX IF NOT EXISTS claims_code ON claims(code);
 CREATE INDEX IF NOT EXISTS claims_device ON claims(region_id, device_id);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS areas (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  active INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS area_points (
+  id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  lng REAL NOT NULL,
+  lat REAL NOT NULL,
+  operator TEXT,
+  active INTEGER NOT NULL,
+  codes TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS area_points_region ON area_points(region_id);
 `;
 
 /**

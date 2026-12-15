@@ -1,23 +1,19 @@
-import { timingSafeEqual } from 'node:crypto';
-import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { LabAnalyzeInputSchema, RedeemInputSchema, ReviewDecisionSchema, type ScanMeta, type VerificationResult } from '@app/shared';
 import { bodyLimit } from 'hono/body-limit';
+import { instructionsFor } from '../verification/pipeline';
 import { LabProviders, runLab } from '../verification/lab';
 import { atomic, changes, schema } from '../db';
 import type { AppDeps, AppEnv } from '../context';
 import { listPois } from '../regions/pois';
+import { safeEqual } from '../secrets';
 
 const DAILY_WINDOW_DAYS = 14;
 
-function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
-}
-
-export function staffRoutes({ config, db, regions, vision }: AppDeps) {
+export function staffRoutes(deps: AppDeps) {
+  const { config, db, regions, vision, admin } = deps;
   const app = new Hono<AppEnv>();
   const labProviders = new LabProviders(config, vision);
 
@@ -54,7 +50,7 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
       } catch (err) {
         return c.json({ error: 'provider_setup_failed', message: err instanceof Error ? err.message : String(err) }, 500);
       }
-      return c.json(await runLab(provider, input.data.frames, config.profile));
+      return c.json(await runLab(provider, input.data.frames, admin.profile, instructionsFor(deps, null)));
     },
   );
 
@@ -223,7 +219,7 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
       .where(and(eq(schema.claims.regionId, regionId), eq(schema.claims.code, code)))
       .get();
     if (!claim) return c.json({ error: 'code_not_found' }, 404);
-    const reward = region.rewards.find((r) => r.id === claim.rewardId);
+    const reward = regions.rewardOf(regionId, claim.rewardId);
     const view = { code: claim.code, rewardId: claim.rewardId, title: reward?.title ?? { en: claim.rewardId }, test: claim.test, claimedAt: claim.claimedAt };
     if (claim.redeemedAt) return c.json({ error: 'already_redeemed', redeemedAt: claim.redeemedAt, claim: view }, 409);
     const redeemedAt = new Date().toISOString();
@@ -242,16 +238,6 @@ export function staffRoutes({ config, db, regions, vision }: AppDeps) {
   });
 
   /* --------------------------- moderation -------------------------- */
-
-  app.get('/:regionId/community-pois', async (c) => {
-    const rows = await db
-      .select()
-      .from(schema.communityPois)
-      .where(eq(schema.communityPois.regionId, c.req.param('regionId')))
-      .orderBy(desc(schema.communityPois.createdAt))
-      .all();
-    return c.json({ items: rows.map(({ deviceId: _deviceId, ...r }) => r) });
-  });
 
   app.post('/community-pois/:id/hidden', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { hidden?: unknown } | null;
