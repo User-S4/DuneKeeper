@@ -107,7 +107,7 @@ describe('community points', () => {
       body: JSON.stringify({ clientId: crypto.randomUUID(), type: 'bin', name: 'Bin by the track', location: [10.02, 10.02], createdAt: new Date().toISOString() }),
     });
     expect(res.status).toBe(201);
-    const { pois } = await json(await app.request('/api/regions/test-live/pois'));
+    const { pois } = await json(await app.request('/api/regions/test-live/pois', { headers: { [DEV_TOKEN_HEADER]: DEV_TOKEN } }));
     expect(pois.some((p: any) => p.source === 'community' && p.name.en === 'Bin by the track')).toBe(true);
   });
 });

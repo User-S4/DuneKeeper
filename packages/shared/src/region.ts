@@ -54,6 +54,8 @@ export const RewardSchema = z.object({
     bottlesSaved: z.number().int().nonnegative().default(0),
     cleanCampsites: z.number().int().nonnegative().default(0),
   }),
+  /** One per person, unlocked when the totals are reached; nothing is used up. Otherwise each claim spends the cost. */
+  once: z.boolean().optional(),
 });
 export type Reward = z.infer<typeof RewardSchema>;
 

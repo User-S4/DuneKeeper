@@ -8,6 +8,8 @@ export interface Fix {
   heading: number | null;
   timestamp: number;
   simulated: boolean;
+  /** Not where the phone is now, but the last position it knew. */
+  old?: boolean;
 }
 
 export type LocationError = 'denied' | 'unavailable' | 'timeout' | 'unsupported';
@@ -17,6 +19,9 @@ export interface LocationSource {
   start(onFix: (fix: Fix) => void, onError: (err: LocationError) => void): void;
   stop(): void;
 }
+
+/** A position older than this is shown as the last known one. */
+const OLD_MS = 2 * 60_000;
 
 /** Real GPS via the browser Geolocation API. */
 export class DeviceLocationSource implements LocationSource {
@@ -29,15 +34,20 @@ export class DeviceLocationSource implements LocationSource {
       onError('unsupported');
       return;
     }
+    const toFix = (pos: GeolocationPosition): Fix => ({
+      position: [pos.coords.longitude, pos.coords.latitude],
+      accuracy: pos.coords.accuracy,
+      heading: pos.coords.heading ?? null,
+      timestamp: pos.timestamp,
+      simulated: false,
+      ...(Date.now() - pos.timestamp > OLD_MS ? { old: true } : {}),
+    });
+    let got = false;
     this.watchId = navigator.geolocation.watchPosition(
-      (pos) =>
-        onFix({
-          position: [pos.coords.longitude, pos.coords.latitude],
-          accuracy: pos.coords.accuracy,
-          heading: pos.coords.heading ?? null,
-          timestamp: pos.timestamp,
-          simulated: false,
-        }),
+      (pos) => {
+        got = true;
+        onFix(toFix(pos));
+      },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) return onError('denied');
         onError(err.code === err.TIMEOUT ? 'timeout' : 'unavailable');
@@ -50,6 +60,8 @@ export class DeviceLocationSource implements LocationSource {
       },
       { enableHighAccuracy: true, maximumAge: 10_000, timeout: 60_000 },
     );
+    // The phone itself often remembers a recent position long before the GPS has a new one.
+    navigator.geolocation.getCurrentPosition((pos) => !got && this.watchId !== null && onFix(toFix(pos)), () => {}, { enableHighAccuracy: false, maximumAge: 12 * 3_600_000, timeout: 10_000 });
   }
 
   stop(): void {

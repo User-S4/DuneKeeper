@@ -125,7 +125,7 @@ export function staffRoutes(deps: AppDeps) {
       .from(schema.submissions)
       .where(and(eq(schema.submissions.regionId, regionId), sql`litter_total > 0`, sql`lng IS NOT NULL`))
       .all();
-    const pois = await listPois(db, regions, regionId);
+    const pois = await listPois(db, regions, regionId, 'staff');
     const fullBins = pois.filter((p) => p.latestReport?.binFill === 'full' || p.latestReport?.binFill === 'overflowing');
     const hotspots = [
       ...litterSites.map((s) => ({ location: [s.lng!, s.lat!] as [number, number], weight: s.w ?? 1, kind: 'campsite_litter' as const })),

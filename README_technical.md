@@ -40,7 +40,7 @@ Set `APP_PROFILE` in `.env`.
 | Profile      | Location / camera     | Regions                             | Vision        | Notes                                                    |
 | ------------ | --------------------- | ----------------------------------- | ------------- | -------------------------------------------------------- |
 | `sim`        | Simulated             | Demo packs, always falls back to demo | Mock allowed  | Tap the map to move the simulated device. Debug panel on. |
-| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points on the spot. Rewards are test-only. The app opens as production preview; dev mode needs `DEV_TOKEN`. |
+| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points anywhere in dev mode; only testers and staff see them. Rewards earned in dev mode are test-only. The app opens as production preview; dev mode needs `DEV_TOKEN`. |
 | `production` | Real device           | Live packs only, by GPS             | Real provider | No debug tools, stricter verification.                   |
 
 ## Region packs

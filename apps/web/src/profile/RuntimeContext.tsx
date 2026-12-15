@@ -4,7 +4,7 @@ import { devSettings, useDevSettings } from '../dev/settings';
 import { ApiError, api, type RegionResolution, type RuntimeConfig, type ServerConfig } from '../api/client';
 import { queuedPoint, resolveOffline, saved, withQueued } from '../lib/offline';
 import { DeviceLocationSource, SimulatedLocationSource, type Fix, type LocationError, type LocationSource } from '../location/sources';
-import { saveMapAround } from '../map/offlineMap';
+import { prepareOffline } from '../map/offlineMap';
 import type { SyncResult } from '../sync/outbox';
 import { useOutbox, useSyncResults } from '../sync/useOutbox';
 
@@ -16,6 +16,8 @@ interface RuntimeState {
   resolution: RegionResolution | null;
   /** The area's points, including ones added on this phone and not sent yet. */
   pois: PoiView[];
+  /** Everything needed without signal is on the phone. */
+  offlineReady: boolean;
   /** Sim profile only: teleport the simulated device. */
   simMoveTo: ((pt: LngLat) => void) | null;
 }
@@ -27,6 +29,9 @@ const RECHECK_M = 200;
 const RECHECK_MS = 60_000;
 /** Refresh everything when the app is used again after this long. */
 const STALE_MS = 60_000;
+
+/** How long to wait for GPS before showing the last known position. */
+const POSITION_WAIT_MS = 6_000;
 
 /** The message for a place without an area. */
 export const areaMessage = (r: RegionResolution | null) => (r?.match === 'unknown' ? 'status.notSaved' : 'status.outsideArea');
@@ -71,6 +76,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
   const [configError, setConfigError] = useState<string | null>(null);
   const [fix, setFix] = useState<Fix | null>(null);
+  const [areasSaved, setAreasSaved] = useState(false);
+  const [offlineReady, setOfflineReady] = useState(false);
   const [locationError, setLocationError] = useState<LocationError | null>(null);
   const [resolution, setResolution] = useState<RegionResolution | null>(() => {
     const last = saved.last();
@@ -97,11 +104,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     // Keep every service area on the phone, for campers who open the app before driving out of signal.
     api
       .offlineAreas()
-      .then((r) => saved.saveAreas(r.areas))
+      .then((r) => {
+        saved.saveAreas(dev.mode, r.areas);
+        setAreasSaved(true);
+      })
       .catch(() => {
         /* the copy from last time stays */
       });
-  }, [tick]);
+  }, [tick, dev.mode]);
 
   // The password may have been changed on the server since it was entered here.
   useEffect(() => {
@@ -118,11 +128,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     sourceRef.current = source;
     source.start(
       (f) => {
-        setFix(f);
+        setFix((prev) => (f.old && prev && !prev.old ? prev : f));
+        if (f.old) return;
         setLocationError(null);
+        // Once a minute is plenty for a position that is only a fallback.
+        if (!f.simulated && f.timestamp - (saved.position()?.timestamp ?? 0) > 60_000) saved.savePosition(f);
       },
       setLocationError,
     );
+    // Without GPS yet (indoors, or just after losing signal), carry on from where the phone last was.
+    const waiting = window.setTimeout(() => {
+      const last = locationKind === 'device' ? saved.position() : null;
+      if (last) setFix((prev) => prev ?? { ...last, old: true });
+    }, POSITION_WAIT_MS);
 
     if (source instanceof SimulatedLocationSource) {
       // Sim: the server always falls back to the demo region; drop the device at its centre.
@@ -135,13 +153,16 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           source.moveTo(r.region.center);
         });
     }
-    return () => source.stop();
+    return () => {
+      window.clearTimeout(waiting);
+      source.stop();
+    };
   }, [locationKind, show]);
 
   // Find the area the phone is in: at once from what is saved, then from the server when there is signal.
   const asked = useRef<{ key: string; at: LngLat; time: number; answered: boolean } | null>(null);
-  const latest = useRef({ resolution, fix });
-  latest.current = { resolution, fix };
+  const latest = useRef({ resolution, fix, mode: dev.mode });
+  latest.current = { resolution, fix, mode: dev.mode };
   const key = `${dev.mode}:${tick}`;
   const ready = !!config;
   useEffect(() => {
@@ -163,7 +184,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     };
     const local = resolveOffline(pt, testAreas);
     if (!navigator.onLine) return apply(local);
-    if (local.match === 'contains') apply(local);
+    // Don't keep someone waiting on a weak connection; the server's answer corrects this if needed.
+    if (local.match === 'contains' || (local.region && !current)) apply(local);
     api
       .resolveRegion(pt)
       .then((r) => {
@@ -182,15 +204,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     api
       .pois(regionId)
       .then((r) => {
-        saved.savePoints(regionId, r.pois);
-        if (latest.current.resolution?.region?.id === regionId) setServerPois(r.pois);
+        saved.savePoints(dev.mode, regionId, r.pois);
+        if (latest.current.resolution?.region?.id === regionId && latest.current.mode === dev.mode) setServerPois(r.pois);
       })
       .catch(() => {
         /* no signal: the saved points stay */
       });
-  }, [regionId]);
+  }, [regionId, dev.mode]);
 
-  useEffect(() => setServerPois((regionId && saved.points(regionId)) || []), [regionId]);
+  useEffect(() => setServerPois((regionId && saved.points(dev.mode, regionId)) || []), [regionId, dev.mode]);
   useEffect(refreshPois, [refreshPois, tick]);
 
   // New points and reports change what the map shows once they reach the server.
@@ -198,31 +220,39 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     (r: SyncResult) => {
       if (!r.ok || (r.item.kind !== 'poi_report' && r.item.kind !== 'community_poi')) return;
       // Keep showing a point between leaving the queue and the refreshed list.
-      if (r.item.kind === 'community_poi') setServerPois((prev) => [...prev, queuedPoint(r.item.body as Parameters<typeof queuedPoint>[0])]);
+      if (r.item.kind === 'community_poi' && (latest.current.mode === 'dev' || r.item.dev?.mode !== 'dev')) setServerPois((prev) => [...prev, queuedPoint(r.item.body as Parameters<typeof queuedPoint>[0])]);
       refreshPois();
     },
     [refreshPois],
   );
   useSyncResults(onResult);
-  const pois = useMemo(() => withQueued(serverPois, queue), [serverPois, queue]);
+  const pois = useMemo(() => withQueued(serverPois, queue, dev.mode), [serverPois, queue, dev.mode]);
 
-  // Save the map of this area while there is signal.
+  // Save the maps and the rest of what a scan needs while there is signal.
   const region = resolution?.region ?? null;
+  const resolved = resolution !== null;
   // A new spot every 3 km or so.
   const spot = fix && fix.position.map((v) => Math.round(v / 0.03)).join();
   useEffect(() => {
-    const at = latest.current.fix;
-    if (region) void saveMapAround(region, at && pointInArea(at.position, region.boundary) ? at.position : region.center);
+    // Before the area is known there is nothing to call ready.
+    if (!areasSaved || !resolved) return;
+    let current = true;
+    void prepareOffline(region, latest.current.fix?.position ?? null, saved.areas()).then((ok) => {
+      if (current && ok !== null) setOfflineReady(ok);
+    });
+    return () => {
+      current = false;
+    };
     // Once per area, spot and refresh, not on every step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regionId, spot, tick]);
+  }, [regionId, resolved, spot, tick, areasSaved]);
 
   const simMoveTo = useMemo(() => {
     if (config?.profile.location !== 'simulated') return null;
     return (pt: LngLat) => (sourceRef.current as SimulatedLocationSource | null)?.moveTo(pt);
   }, [config]);
 
-  const value: RuntimeState = { config, configError, fix, locationError, resolution, pois, simMoveTo };
+  const value: RuntimeState = { config, configError, fix, locationError, resolution, pois, offlineReady, simMoveTo };
   return <RuntimeCtx.Provider value={value}>{children}</RuntimeCtx.Provider>;
 }
 

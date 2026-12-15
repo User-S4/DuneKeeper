@@ -24,7 +24,7 @@ export function AddPointForm({ regionId, fix, pin = null, onPin, onDone }: Props
   const [type, setType] = useState<PoiType>('bin');
   const [name, setName] = useState('');
   const [useAnyway, setUseAnyway] = useState(false);
-  const weakFix = !onPin && !!fix && fix.accuracy > GOOD_FIX_ACCURACY_M && !useAnyway;
+  const weakFix = !onPin && !!fix && (!!fix.old || fix.accuracy > GOOD_FIX_ACCURACY_M) && !useAnyway;
   const location = onPin ? pin : (fix?.position ?? null);
 
   // The text follows the pin; typing or pasting a position (or a map link) moves the pin.
@@ -52,7 +52,7 @@ export function AddPointForm({ regionId, fix, pin = null, onPin, onDone }: Props
     <section className="sheet" aria-labelledby="add-title">
       <h2 id="add-title">{t(onPin ? 'addPoint.titleAnywhere' : 'addPoint.title')}</h2>
       <p className="muted">{t(onPin ? 'addPoint.hintAnywhere' : 'addPoint.hint')}</p>
-      {weakFix && fix && <WeakGpsNotice accuracy={fix.accuracy} onUseAnyway={() => setUseAnyway(true)} />}
+      {weakFix && fix && <WeakGpsNotice fix={fix} onUseAnyway={() => setUseAnyway(true)} />}
       <form
         className="report-form"
         onSubmit={(e) => {

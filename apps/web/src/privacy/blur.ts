@@ -83,6 +83,19 @@ async function loadDetector(): Promise<ObjectDetector | null> {
   }
 }
 
+/** Save the detector's files for use without signal, without starting it. Returns whether they are all there. */
+export async function saveBlurFiles(): Promise<boolean> {
+  const files = [`${WASM_BASE}/vision_wasm_internal.js`, `${WASM_BASE}/vision_wasm_internal.wasm`, PERSON_MODEL];
+  for (const f of files) {
+    if (await caches.match(f, { ignoreVary: true })) continue;
+    // The service worker keeps the answer (see `mediapipe` in vite.config.ts).
+    const r = await fetch(f);
+    if (!r.ok) return false;
+    await r.arrayBuffer();
+  }
+  return true;
+}
+
 /** Start loading the detector (e.g. when the scan page opens), so it is cached before it is needed. */
 export function preloadBlur(): Promise<ObjectDetector | null> {
   detectorPromise ??= loadDetector().then((d) => {

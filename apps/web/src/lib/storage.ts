@@ -1,3 +1,5 @@
+import type { AppMode } from '@app/shared';
+
 /** localStorage wrappers that never throw (private mode, blocked storage). */
 export function readLocal(key: string): string | null {
   try {
@@ -15,15 +17,19 @@ export function writeLocal(key: string, value: string): void {
   }
 }
 
-let memoryDeviceId: string | null = null;
+const memoryDeviceIds: Record<string, string> = {};
 
-/** Anonymous, per-install id used for rate limits and de-duplication. Not linked to a person. */
-export function getDeviceId(): string {
-  const stored = readLocal('device-id');
+/**
+ * Anonymous, per-install id used for rate limits and de-duplication. Not linked to a person.
+ * Dev mode has its own, so test refills, check-ins and scans don't count in production preview.
+ */
+export function getDeviceId(mode: AppMode = 'preview'): string {
+  const key = mode === 'dev' ? 'device-id-dev' : 'device-id';
+  const stored = readLocal(key);
   if (stored) return stored;
-  memoryDeviceId ??= crypto.randomUUID();
-  writeLocal('device-id', memoryDeviceId);
-  return memoryDeviceId;
+  memoryDeviceIds[key] ??= crypto.randomUUID();
+  writeLocal(key, memoryDeviceIds[key]);
+  return memoryDeviceIds[key];
 }
 
 /** Values that last until the app is closed (a reload keeps them). */

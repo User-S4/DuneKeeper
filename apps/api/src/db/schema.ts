@@ -13,6 +13,8 @@ export const communityPois = sqliteTable(
     deviceId: text('device_id').notNull(),
     createdAt: text('created_at').notNull(),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+    /** Added in dev mode: only testers and staff see it. */
+    tester: integer('tester', { mode: 'boolean' }).notNull().default(true),
   },
   (t) => [index('community_pois_region').on(t.regionId)],
 );
@@ -33,6 +35,8 @@ export const poiReports = sqliteTable(
     deviceId: text('device_id').notNull(),
     reportedAt: text('reported_at').notNull(),
     receivedAt: text('received_at').notNull(),
+    /** Sent from dev mode: only testers and staff see it. */
+    tester: integer('tester', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [index('poi_reports_poi').on(t.regionId, t.poiId, t.reportedAt)],
 );
@@ -221,7 +225,8 @@ CREATE TABLE IF NOT EXISTS community_pois (
   lat REAL NOT NULL,
   device_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  hidden INTEGER NOT NULL DEFAULT 0
+  hidden INTEGER NOT NULL DEFAULT 0,
+  tester INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS community_pois_region ON community_pois(region_id);
 
@@ -237,7 +242,8 @@ CREATE TABLE IF NOT EXISTS poi_reports (
   lat REAL,
   device_id TEXT NOT NULL,
   reported_at TEXT NOT NULL,
-  received_at TEXT NOT NULL
+  received_at TEXT NOT NULL,
+  tester INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS poi_reports_poi ON poi_reports(region_id, poi_id, reported_at);
 
@@ -383,6 +389,8 @@ CREATE INDEX IF NOT EXISTS area_points_region ON area_points(region_id);
  * alone, so databases created earlier get these added on start-up.
  */
 export const ADDED_COLUMNS: Array<{ table: string; column: string; type: string }> = [
+  { table: 'community_pois', column: 'tester', type: 'INTEGER NOT NULL DEFAULT 1' },
+  { table: 'poi_reports', column: 'tester', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'submissions', column: 'capture_mode', type: 'TEXT' },
   { table: 'submissions', column: 'scan', type: 'TEXT' },
   { table: 'submission_frames', column: 'turn_deg', type: 'REAL' },

@@ -1,8 +1,9 @@
-import { and, asc, eq, gte, lte, or } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { schema, type Db } from '../db';
 import {
   RegionPackSchema,
   bboxOfArea,
+  haversineMeters,
   pointInArea,
   pointInBBox,
   testAreaAt,
@@ -17,6 +18,9 @@ import {
   type RegionView,
   type Reward,
 } from '@app/shared';
+
+/** Who a list of points is for: dev mode's additions are hidden from campers, and testers see points everywhere. */
+export type Audience = 'campers' | 'staff' | 'testers';
 
 export interface RefillStation {
   id: string;
@@ -152,20 +156,49 @@ export class RegionRegistry {
     return [...own, ...this.builtInPacks().filter((p) => !p.private).map(toView)];
   }
 
+  /** Whether a position lies in an area. */
+  private covers(regionId: string): (pt: LngLat) => boolean {
+    const area = this.view(regionId);
+    if (!area) return () => false;
+    const box = bboxOfArea(area.boundary);
+    return (pt) => pointInBBox(pt, box) && pointInArea(pt, area.boundary);
+  }
+
+  /**
+   * Dashboard points someone in this area can use: the area's own, and points made under another
+   * area (that is switched on) but placed inside this one. Testers get every point there is.
+   */
+  pointsFor(regionId: string, audience: Audience): AdminPoint[] {
+    const inside = this.covers(regionId);
+    const others = [...this.adminPoints].flatMap(([id, list]) => (id === regionId || this.managed.get(id)?.active === false ? [] : list));
+    return [...this.pointsOf(regionId), ...others.filter((p) => audience === 'testers' || inside(p.location))];
+  }
+
   /**
    * Points added from the app, in the order they were added. A point belongs to the area it was
-   * added from. On a test server it also shows in every area that contains it, so a point placed
-   * far away is there when someone arrives, and test areas around nearby spots share their points.
+   * added from, and also shows in every area that contains it. Points added in dev mode are left
+   * out for campers; testers get every point, wherever it is.
    */
-  async communityPoints(regionId: string, db: Db): Promise<Array<typeof schema.communityPois.$inferSelect>> {
+  async communityPoints(regionId: string, db: Db, audience: Audience): Promise<Array<typeof schema.communityPois.$inferSelect>> {
     const t = schema.communityPois;
-    const order = [asc(t.createdAt), asc(t.id)] as const;
-    const area = this.profile.regionFallback === 'adhoc' ? this.view(regionId) : undefined;
-    if (!area) return db.select().from(t).where(eq(t.regionId, regionId)).orderBy(...order).all();
-    const box = bboxOfArea(area.boundary);
-    const near = and(gte(t.lng, box[0]), lte(t.lng, box[2]), gte(t.lat, box[1]), lte(t.lat, box[3]));
-    const rows = await db.select().from(t).where(or(eq(t.regionId, regionId), near)).orderBy(...order).all();
-    return rows.filter((r) => r.regionId === regionId || pointInArea([r.lng, r.lat], area.boundary));
+    const rows = await db
+      .select()
+      .from(t)
+      .where(audience === 'campers' ? eq(t.tester, false) : undefined)
+      .orderBy(asc(t.createdAt), asc(t.id))
+      .all();
+    if (audience === 'testers') return rows;
+    const inside = this.covers(regionId);
+    return rows.filter((r) => r.regionId === regionId || inside([r.lng, r.lat]));
+  }
+
+  /** Names of points seen from an area, wherever they are. Deleted points are missing. */
+  async pointNames(regionId: string, ids: string[], db: Db): Promise<Map<string, LocalizedText>> {
+    const wanted = new Set(ids);
+    const t = schema.communityPois;
+    const added = wanted.size ? await db.select({ id: t.id, name: t.name }).from(t).where(inArray(t.id, [...wanted])).all() : [];
+    const known = [...(this.getPack(regionId)?.pois ?? []), ...[...this.adminPoints.values()].flat(), ...added.map((p) => ({ id: p.id, name: { en: p.name } }))];
+    return new Map(known.filter((p) => wanted.has(p.id)).map((p) => [p.id, p.name]));
   }
 
   /** A reward by id, including removed ones. */
@@ -229,10 +262,10 @@ export class RegionRegistry {
    * order (pack stations first, then community points by creation time) and a clash takes the next
    * free number, so adding a station never changes the code of an existing one.
    */
-  async refillStations(regionId: string, db: Db): Promise<RefillStation[]> {
+  async refillStations(regionId: string, db: Db, audience: Audience = 'staff'): Promise<RefillStation[]> {
     const pack = this.getPack(regionId);
     // Dashboard stations carry their own codes, so they never take part in the numbering below.
-    const own = this.pointsOf(regionId).filter((p) => p.type === 'refill_station');
+    const own = this.pointsFor(regionId, audience).filter((p) => p.type === 'refill_station');
     const ownStations: RefillStation[] = own.map((p) => ({
       id: p.id,
       name: p.name,
@@ -246,7 +279,7 @@ export class RegionRegistry {
       .filter((p) => p.type === 'refill_station' && p.qrToken)
       .map((p) => ({ id: p.id, token: p.qrToken as string, name: p.name, location: p.location }));
     if (this.profile.allowCommunityPoiCreation) {
-      const rows = (await this.communityPoints(regionId, db)).filter((r) => r.type === 'refill_station' && !r.hidden);
+      const rows = (await this.communityPoints(regionId, db, audience)).filter((r) => r.type === 'refill_station' && !r.hidden);
       for (const r of rows) stations.push({ id: r.id, token: r.id, name: { en: r.name }, location: [r.lng, r.lat] });
     }
     const used = new Set<string>(own.flatMap((p) => p.codes.map((c) => c.code)));
@@ -258,14 +291,22 @@ export class RegionRegistry {
     return [...ownStations, ...numbered];
   }
 
-  /** Find the refill station a scanned code, or a typed number, belongs to. `on` is false when that code is switched off. */
-  async findStationByToken(regionId: string, token: string, db: Db): Promise<{ id: string; location: LngLat; on: boolean } | null> {
+  /**
+   * Find the refill station a scanned code, or a typed number, belongs to. Where several stations
+   * share a number, the nearest one. `on` is false when that code is switched off.
+   */
+  async findStationByToken(regionId: string, token: string, db: Db, audience: Audience, from?: LngLat): Promise<{ id: string; location: LngLat; on: boolean } | null> {
     const code = token.trim();
-    const all = await this.refillStations(regionId, db);
-    const hit = all.find((st) => st.accepts.includes(code));
-    if (hit) return { id: hit.id, location: hit.location, on: true };
-    const off = all.find((st) => st.off.includes(code));
-    return off ? { id: off.id, location: off.location, on: false } : null;
+    // Testers: the numbers shown for this area first, then stations anywhere.
+    for (const who of audience === 'testers' ? (['staff', 'testers'] as const) : [audience]) {
+      const all = await this.refillStations(regionId, db, who);
+      for (const on of [true, false]) {
+        const hits = all.filter((st) => (on ? st.accepts : st.off).includes(code));
+        if (from) hits.sort((x, y) => haversineMeters(from, x.location) - haversineMeters(from, y.location));
+        if (hits[0]) return { id: hits[0].id, location: hits[0].location, on };
+      }
+    }
+    return null;
   }
 
   /** Look up a region by id, including ad-hoc ids built from coordinates. */

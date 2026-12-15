@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { haversineMeters } from '@app/shared';
 import { useActivity } from '../activity/ActivityContext';
 import { useLogRefill } from '../activity/useRefill';
@@ -87,11 +87,14 @@ export function RefillPage() {
       {nearest && (
         <section className="card">
           <h2>{t('refill.nearest')}</h2>
-          <p>
-            <strong>{localized(nearest.name, lang)}</strong>
-            {fix && <span className="muted"> · {formatDistance(haversineMeters(fix.position, nearest.location), lang)}</span>}
-          </p>
-          {nearest.latestReport?.water && <p className="muted">{t(`poi.water.${nearest.latestReport.water}`)}</p>}
+          <Link className="place-link" to={`/?point=${encodeURIComponent(nearest.id)}`}>
+            <span>
+              <strong>{localized(nearest.name, lang)}</strong>
+              {fix && <span className="muted"> · {formatDistance(haversineMeters(fix.position, nearest.location), lang)}</span>}
+              {nearest.latestReport?.water && <span className="muted"> · {t(`poi.water.${nearest.latestReport.water}`)}</span>}
+            </span>
+            <span className="place-link-action">{t('refill.showOnMap')}</span>
+          </Link>
         </section>
       )}
 
@@ -121,10 +124,11 @@ export function RefillPage() {
           <h2>{t('refill.recent')}</h2>
           <ul className="list">
             {summary.refills.slice(0, 8).map((r) => {
-              const p = pois.find((x) => x.id === r.poiId);
+              // The station may be unknown here: deleted since, or the list is still loading.
+              const name = pois.find((x) => x.id === r.poiId)?.name ?? r.name;
               return (
                 <li key={r.clientId}>
-                  <span>{p ? localized(p.name, lang) : r.poiId}</span>
+                  <span>{name ? localized(name, lang) : t('refill.station')}</span>
                   <span className="muted">{formatRelativeTime(r.scannedAt, lang)}</span>
                 </li>
               );

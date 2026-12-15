@@ -5,7 +5,7 @@ import { tilesIn, tilesToSave } from '../map/offlineMap';
 import { resolveSaved, withQueued } from './offline';
 
 const area = (id: string, center: LngLat, radiusM: number): RegionView => ({ ...testAreaAt(center), id, kind: 'live', boundary: circlePolygon(center, radiusM) });
-const item = (kind: OutboxItem['kind'], body: unknown, state: OutboxItem['state'] = 'pending') => ({ id: 'x', kind, regionId: 'a', path: '', body, createdAt: '', attempts: 0, state }) as OutboxItem;
+const item = (kind: OutboxItem['kind'], body: unknown, state: OutboxItem['state'] = 'pending', mode: 'dev' | 'preview' = 'dev') => ({ id: 'x', kind, regionId: 'a', path: '', body, createdAt: '', attempts: 0, state, dev: { mode } }) as OutboxItem;
 
 describe('finding the area without signal', () => {
   const big = area('big', [10, 20], 20_000);
@@ -37,15 +37,22 @@ describe('points and reports waiting to be sent', () => {
       item('poi_report', { clientId: 'r1', poiId: 'tap', water: 'empty', queue: undefined, reportedAt: '2026-01-02T00:00:00Z' }),
       item('poi_report', { clientId: 'r2', poiId: 'c-n1', binFill: 'full', reportedAt: '2026-01-02T00:00:00Z' }),
     ];
-    const [a, b] = withQueued([tap], [added, ...reports]);
+    const [a, b] = withQueued([tap], [added, ...reports], 'dev');
     expect(a!.latestReport).toMatchObject({ water: 'empty', queue: 'long', reportedAt: '2026-01-02T00:00:00Z' });
     expect(b).toMatchObject({ id: 'c-n1', name: { en: 'New bin' }, latestReport: { binFill: 'full' } });
   });
 
   it('does not repeat a point the server already lists, or show refused ones', () => {
     const b = { clientId: 'n1', type: 'bin', name: 'New bin', location: [10, 20] };
-    expect(withQueued([{ ...tap, id: 'c-n1' }], [item('community_poi', b)])).toHaveLength(1);
-    expect(withQueued([], [item('community_poi', b, 'failed')])).toHaveLength(0);
+    expect(withQueued([{ ...tap, id: 'c-n1' }], [item('community_poi', b)], 'dev')).toHaveLength(1);
+    expect(withQueued([], [item('community_poi', b, 'failed')], 'dev')).toHaveLength(0);
+  });
+
+  it('keeps what was added in dev mode out of production preview', () => {
+    const b = { clientId: 'n1', type: 'bin', name: 'New bin', location: [10, 20] };
+    const report = item('poi_report', { clientId: 'r1', poiId: 'tap', water: 'empty', reportedAt: '2026-01-02T00:00:00Z' });
+    expect(withQueued([tap], [item('community_poi', b), report], 'preview')).toEqual([tap]);
+    expect(withQueued([tap], [item('community_poi', b, 'pending', 'preview')], 'preview')).toHaveLength(2);
   });
 });
 

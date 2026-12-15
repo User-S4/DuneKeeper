@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { LngLat, MySummary } from '@app/shared';
+import type { AppMode, LngLat, MySummary } from '@app/shared';
 import { api, paths } from '../api/client';
+import { devSettings, useDevSettings } from '../dev/settings';
 import { saved } from '../lib/offline';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
@@ -38,11 +39,13 @@ interface ActivityState {
 }
 
 const Ctx = createContext<ActivityState | null>(null);
-const checkinKey = (regionId: string) => `checkin:${regionId}`;
+/** Dev mode's check-ins are its own, like its refills and scans. */
+const checkinKey = (mode: AppMode, regionId: string) => `checkin:${mode === 'dev' ? 'dev:' : ''}${regionId}`;
+const READY_KEY = 'saved:ready';
 
-function readCheckin(regionId: string): LocalCheckin | null {
+function readCheckin(mode: AppMode, regionId: string): LocalCheckin | null {
   try {
-    const raw = readLocal(checkinKey(regionId));
+    const raw = readLocal(checkinKey(mode, regionId));
     return raw ? (JSON.parse(raw) as LocalCheckin) : null;
   } catch {
     return null;
@@ -51,7 +54,8 @@ function readCheckin(regionId: string): LocalCheckin | null {
 
 /** Server activity for the current region, merged with what is still waiting in the outbox. */
 export function ActivityProvider({ children }: { children: ReactNode }) {
-  const { resolution } = useRuntime();
+  const { resolution, offlineReady } = useRuntime();
+  const { mode } = useDevSettings();
   const regionId = resolution?.region?.id ?? null;
   const items = useOutbox();
   const [summary, setSummary] = useState<MySummary | null>(null);
@@ -67,31 +71,31 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     api
       .me(regionId)
       .then((s) => {
-        setSummary(s);
-        saved.saveSummary(regionId, s);
+        saved.saveSummary(mode, regionId, s);
+        if (devSettings.get().mode === mode) setSummary(s);
       })
       .catch(() => {
         /* offline or server down: keep the last summary */
       });
-  }, [regionId]);
+  }, [regionId, mode]);
 
   useEffect(() => {
-    setSummary(regionId ? saved.summary(regionId) : null);
-    setCheckin(regionId ? readCheckin(regionId) : null);
+    setSummary(regionId ? saved.summary(mode, regionId) : null);
+    setCheckin(regionId ? readCheckin(mode, regionId) : null);
     refreshSummary();
     const t = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshSummary();
     }, SUMMARY_POLL_MS);
     return () => window.clearInterval(t);
-  }, [regionId, refreshSummary]);
+  }, [regionId, mode, refreshSummary]);
 
   // Adopt the server's check-in when there is no local one (e.g. after reinstalling the PWA).
   useEffect(() => {
     if (!regionId || checkin || !summary?.checkin) return;
     const adopted: LocalCheckin = { ...summary.checkin, regionId };
     setCheckin(adopted);
-    writeLocal(checkinKey(regionId), JSON.stringify(adopted));
-  }, [summary, checkin, regionId]);
+    writeLocal(checkinKey(mode, regionId), JSON.stringify(adopted));
+  }, [summary, checkin, regionId, mode]);
 
   const notify = useCallback((n: Omit<Notice, 'id'>) => {
     const id = crypto.randomUUID();
@@ -99,6 +103,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setNotices((prev) => prev.filter((x) => x.id !== id)), 6000);
   }, []);
   const dismiss = useCallback((id: string) => setNotices((prev) => prev.filter((x) => x.id !== id)), []);
+
+  // Tell people once that they can now lose signal.
+  useEffect(() => {
+    if (!offlineReady || readLocal(READY_KEY)) return;
+    writeLocal(READY_KEY, '1');
+    notify({ tone: 'ok', key: 'status.offlineReady' });
+  }, [offlineReady, notify]);
 
   const onResult = useCallback(
     (r: SyncResult) => {
@@ -126,18 +137,18 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         accuracy,
         checkedInAt: ci.checkedInAt,
       });
-      writeLocal(checkinKey(regionId), JSON.stringify(ci));
+      writeLocal(checkinKey(mode, regionId), JSON.stringify(ci));
       setCheckin(ci);
       return ci;
     },
-    [regionId],
+    [regionId, mode],
   );
 
   const clearCheckin = useCallback(() => {
     if (!regionId) return;
-    writeLocal(checkinKey(regionId), '');
+    writeLocal(checkinKey(mode, regionId), '');
     setCheckin(null);
-  }, [regionId]);
+  }, [regionId, mode]);
 
   const value = useMemo<ActivityState>(
     () => ({

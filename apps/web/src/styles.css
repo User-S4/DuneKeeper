@@ -2051,3 +2051,24 @@ button.row-button:disabled {
 .list.card {
   padding: 4px 16px;
 }
+
+/* A place that opens on the map */
+.place-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.place-link-action {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.visitor-points li {
+  flex-wrap: wrap;
+}

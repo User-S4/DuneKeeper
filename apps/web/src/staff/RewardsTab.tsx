@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { REWARD_KINDS, type AdminRewardInput, type Reward } from '@app/shared';
 import { ApiError, adminApi, staffApi, type RedeemResult } from '../api/client';
-import { ConfirmButton, NumberSetting, Seg } from '../components/controls';
+import { ConfirmButton, NumberSetting, Seg, Toggle } from '../components/controls';
 import { localized } from '../i18n';
 import { areaInput } from './AreasTab';
+import { PRESET_CONDITIONS, STARTER_REWARDS, presetOf } from './rewardPresets';
 import { ErrorNote, NameFields, nameDraft, useAction, type SectionProps } from './shared';
 
 /** Redeem codes, and choose what campers can earn in an area. */
@@ -22,7 +24,7 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
       await reload();
       setEditing(null);
     });
-  const cost = (r: Reward) => [r.cost.bottlesSaved > 0 && t('rewards.costBottles', { count: r.cost.bottlesSaved }), r.cost.cleanCampsites > 0 && t('rewards.costCampsites', { count: r.cost.cleanCampsites })].filter(Boolean).join(' + ') || t('admin.rewards.free');
+  const cost = (c: Reward['cost']) => costLabel(t, c);
 
   return (
     <>
@@ -33,8 +35,22 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
           + {t('admin.rewards.add')}
         </button>
       </div>
-      {!real && <p className="muted">{t('admin.rewards.testOnly')}</p>}
-      {area.source !== 'admin' && <p className="muted">{t('admin.rewards.notEditable')}</p>}
+      <section className="card">
+        <Toggle
+          label={t('admin.settings.realRewards')}
+          hint={t('admin.settings.realRewardsHint')}
+          checked={real}
+          disabled={busy || !state.canEdit}
+          onChange={(rewardsAreReal) =>
+            void run(async () => {
+              await adminApi.saveSettings({ ...state.settings, rewardsAreReal });
+              await reload();
+            })
+          }
+        />
+      </section>
+      {area.source === 'built_in' && <p className="muted">{t('admin.rewards.notEditable')}</p>}
+      {!editing && <ErrorNote error={error} />}
       {editing ? (
         <RewardEditor
           reward={editing === 'new' ? null : editing}
@@ -45,7 +61,12 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
           onDelete={editing === 'new' ? undefined : () => void save(area.rewards.filter((x) => x.id !== editing.id))}
         />
       ) : area.rewards.length === 0 ? (
-        <p className="muted">{t('admin.rewards.empty')}</p>
+        <>
+          <p className="muted">{t('admin.rewards.empty')}</p>
+          <button className="btn small" disabled={!editable || busy} onClick={() => void save(STARTER_REWARDS)}>
+            {t('admin.rewards.addStarter')}
+          </button>
+        </>
       ) : (
         <ul className="list card">
           {area.rewards.map((r) => (
@@ -53,7 +74,8 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
               <button className="row-button" disabled={!editable} onClick={() => setEditing(r)}>
                 <strong>{localized(r.title, i18n.language)}</strong>
                 <span className="muted small">
-                  {t(`admin.rewards.kind.${r.kind}`)} · {cost(r)}
+                  {t(`admin.rewards.kind.${r.kind}`)} · {cost(r.cost)}
+                  {r.kind !== 'badge' && ` · ${t(r.once ? 'admin.rewards.once' : 'admin.rewards.every')}`}
                   {r.partner && ` · ${r.partner}`}
                 </span>
               </button>
@@ -70,13 +92,20 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
   );
 }
 
+const costLabel = (t: TFunction, c: Reward['cost']) =>
+  [c.bottlesSaved > 0 && t('rewards.costBottles', { count: c.bottlesSaved }), c.cleanCampsites > 0 && t('rewards.costCampsites', { count: c.cleanCampsites })].filter(Boolean).join(' + ') || t('admin.rewards.free');
+
 function RewardEditor({ reward, busy, error, onSave, onCancel, onDelete }: { reward: Reward | null; busy: boolean; error: string | null; onSave: (r: AdminRewardInput) => void; onCancel: () => void; onDelete?: () => void }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<Reward['kind']>(reward?.kind ?? 'voucher');
   const [title, setTitle] = useState(nameDraft(reward?.title));
   const [partner, setPartner] = useState(reward?.partner ?? '');
   const [bottles, setBottles] = useState(reward?.cost.bottlesSaved ?? 5);
-  const [campsites, setCampsites] = useState(reward?.cost.cleanCampsites ?? 1);
+  const [campsites, setCampsites] = useState(reward?.cost.cleanCampsites ?? 0);
+  const [once, setOnce] = useState(reward ? !!reward.once : true);
+  const cost = { bottlesSaved: Math.round(bottles), cleanCampsites: Math.round(campsites) };
+  const [custom, setCustom] = useState(presetOf(cost) < 0);
+  const preset = custom ? -1 : presetOf(cost);
   return (
     <section className="card">
       <Seg value={kind} options={REWARD_KINDS.map((k) => ({ value: k, label: t(`admin.rewards.kind.${k}`) }))} onChange={setKind} />
@@ -86,8 +115,38 @@ function RewardEditor({ reward, busy, error, onSave, onCancel, onDelete }: { rew
         <span>{t('admin.rewards.partner')}</span>
         <input value={partner} maxLength={80} onChange={(e) => setPartner(e.target.value)} />
       </label>
-      <NumberSetting label={t('admin.rewards.bottles')} value={bottles} min={0} max={10000} onChange={(v) => setBottles(v ?? 0)} />
-      <NumberSetting label={t('admin.rewards.campsites')} value={campsites} min={0} max={1000} onChange={(v) => setCampsites(v ?? 0)} />
+      <p className="field-label">{t('admin.rewards.when')}</p>
+      <Seg
+        value={preset}
+        options={[...PRESET_CONDITIONS.map((c, i) => ({ value: i, label: costLabel(t, c) })), { value: -1, label: t('admin.rewards.custom') }]}
+        onChange={(i) => {
+          setCustom(i < 0);
+          const c = PRESET_CONDITIONS[i];
+          if (!c) return;
+          setBottles(c.bottlesSaved);
+          setCampsites(c.cleanCampsites);
+        }}
+      />
+      {preset < 0 && (
+        <>
+          <NumberSetting label={t('admin.rewards.bottles')} value={bottles} min={0} max={10000} onChange={(v) => setBottles(v ?? 0)} />
+          <NumberSetting label={t('admin.rewards.campsites')} value={campsites} min={0} max={1000} onChange={(v) => setCampsites(v ?? 0)} />
+        </>
+      )}
+      {kind !== 'badge' && (
+        <>
+          <p className="field-label">{t('admin.rewards.howOften')}</p>
+          <Seg
+            value={once ? 'once' : 'every'}
+            options={[
+              { value: 'once', label: t('admin.rewards.once') },
+              { value: 'every', label: t('admin.rewards.every') },
+            ]}
+            onChange={(v) => setOnce(v === 'once')}
+          />
+          <p className="muted small">{t(once ? 'admin.rewards.onceHint' : 'admin.rewards.everyHint')}</p>
+        </>
+      )}
       <ErrorNote error={error} />
       <div className="row">
         {onDelete && <ConfirmButton label={t('admin.delete')} confirm={t('admin.rewards.deleteConfirm')} disabled={busy} onConfirm={onDelete} />}
@@ -95,7 +154,7 @@ function RewardEditor({ reward, busy, error, onSave, onCancel, onDelete }: { rew
         <button className="btn ghost" onClick={onCancel}>
           {t('common.cancel')}
         </button>
-        <button className="btn primary" disabled={busy || !title.en.trim()} onClick={() => onSave({ kind, title, partner: partner || undefined, cost: { bottlesSaved: Math.round(bottles), cleanCampsites: Math.round(campsites) } })}>
+        <button className="btn primary" disabled={busy || !title.en.trim() || cost.bottlesSaved + cost.cleanCampsites === 0} onClick={() => onSave({ kind, title, partner: partner || undefined, cost, ...(kind !== 'badge' && once ? { once } : {}) })}>
           {t('admin.save')}
         </button>
       </div>

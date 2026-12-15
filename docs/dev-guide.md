@@ -29,7 +29,9 @@ After changing `.env`, restart `serve` (or `dev`).
 
 A `production` server shows no badge for campers and ignores dev settings. Settings are kept on the phone; each scan stores the settings it was taken with and is judged by them, even when it is sent later.
 
-**Dev settings.** Main screen: AI model (main and backup), ground accepted (desert only / any outdoor ground / any ground, indoors too), real or simulated location and camera, location checks on/off, check-in wait. Advanced: the full AI instructions plus extra text, photos per scan, usable photos needed, turn speed, tilt, scan time, scans per day, agreement, blur people on/off, and a blur test on any photo.
+**Dev settings.** Main screen: AI model (main and backup), ground accepted (desert only / any outdoor ground / any ground, indoors too), real or simulated location and camera, location checks on/off, refill and report from anywhere (on), refill limits (off), check-in wait. Advanced: the full AI instructions plus extra text, photos per scan, usable photos needed, turn speed, tilt, scan time, scans per day, agreement, blur people on/off, and a blur test on any photo.
+
+**What testers add stays with testers.** Points added in dev mode, and status reports sent from it, show only in dev mode and on the staff dashboard, never in production preview. Dev mode lists every point wherever it is, and has its own refill, check-in and scan history. To show a tester's point to everyone, choose **Make official** in the dashboard.
 
 Server profiles. The dashboard's settings (below) override the waits, limits, points and rewards shown here:
 
@@ -40,8 +42,8 @@ Server profiles. The dashboard's settings (below) override the waits, limits, po
 | AI model | Mock allowed | Mock allowed | Real model required |
 | Check-in → scan wait | 0 min | 5 min | 60 min |
 | Scans per day | 20 | 10 | 3 |
-| Campers can add points | Yes | Yes | No |
-| Rewards | Test only | Test only ("Field Tester" badge) | Real |
+| Testers can add points (dev mode) | Yes | Yes | No |
+| Rewards | Real in production preview, always tests in dev mode | Same | Real |
 | Debug panel | Yes | Yes | No |
 
 ## Visitor screens (bottom tabs)
@@ -51,15 +53,15 @@ On a laptop or tablet these show inside a phone-shaped frame; on a phone they fi
 | Route | Screen | What it does |
 |---|---|---|
 | `/` | Map | Refill points, bins, recycling and litter drop-off around you. Tap a point for details or to report its status. In dev mode, add a point anywhere: tap the map, drag the pin, or paste a position or map link. |
-| `/refill` | Refill | Log a bottle refill: scan the station QR inside the app (any phone), or type its number. You must be near the station. |
+| `/refill` | Refill | See the nearest station and open it on the map (`/?point=<id>`). Log a bottle refill: scan the station QR inside the app (any phone), or type its number. You must be near the station, except in dev mode. |
 | `/r/:token` | Refill landing | Where a station QR code opens. Logs the refill directly. |
-| `/leave-clean` | Leave clean | Check in at your campsite, then later do the guided 360° scan. The result comes back as clean, needs cleanup, review or rejected, with reasons. |
+| `/leave-clean` | Leave clean | Check in at your campsite, then do the guided 360° scan once the minimum stay is over (set in the dashboard; **Start scan** is locked until then). The result comes back as clean, needs cleanup, review or rejected, with reasons. |
 | `/rewards` | Rewards | Bottles saved, clean campsites, badges and rewards to claim. |
 | `/mode` · `/dev` · `/dev/advanced` | Mode picker; dev settings | Test servers only (see above). |
 
-**Without signal.** The phone keeps the app itself, every service area with its stations and bins, your last results, and the map around you (`apps/web/src/lib/offline.ts`, `map/offlineMap.ts`). It works out which area you are in by itself, so the map, check-in, refills, status reports, added points and scans all work offline. Whatever you do waits on the phone (the `↑ 2` badge) and is sent when there is signal. Open the app once with signal first, and wait a few seconds so the map is saved. On iPhone, do that in the installed app if you use it from the home screen: it keeps its own storage, separate from Safari.
+**Without signal.** The phone keeps the app itself, every service area with its stations and bins, your last results, and the map around you (`apps/web/src/lib/offline.ts`, `map/offlineMap.ts`). It works out which area you are in by itself, so the map, check-in, refills, status reports, added points and scans all work offline. Whatever you do waits on the phone (the `↑ 2` badge) and is sent when there is signal. Open the app once with signal first, and wait for "Saved on this phone. The app now works without signal." (shown once; later, see "Works without signal" in the debug panel). It saves the map here and around the three nearest service areas, and the face-blur files. Without a GPS position yet, the app shows the last known one and says so. On iPhone, do that in the installed app if you use it from the home screen: it keeps its own storage, separate from Safari.
 
-**Face blur.** As soon as a scan ends, the phone blurs the people in it (head and shoulders when close, the whole person when far away), before the camper can send it. If anyone was found, the review screen says so and offers **Rescan** (recommended, since blurring can hide litter) or **Send blurred scan**. Unblurred photos are never queued. If the blur can't load on the review screen, the scan is queued and blurred just before upload; if it still can't load, the upload waits and retries, and never sends unblurred photos. The detector (`apps/web/public/mediapipe/models/`) and runtime (copied from `node_modules` at build time) load when the Leave clean page opens and are then kept offline.
+**Face blur.** As soon as a scan ends, the phone blurs the people in it (head and shoulders when close, the whole person when far away), before the camper can send it. If anyone was found, the review screen says so and offers **Rescan** (recommended, since blurring can hide litter) or **Send blurred scan**. Unblurred photos are never queued. If the blur can't load on the review screen, the scan is queued and blurred just before upload; if it still can't load, the upload waits and retries, and never sends unblurred photos. The detector (`apps/web/public/mediapipe/models/`) and runtime (copied from `node_modules` at build time) are saved for offline use as soon as the app has been opened with signal.
 
 **Debug panel** (sim and field, bottom left of the map): position, GPS accuracy, region, vision model, plus links to the staff dashboard and the photo test. In sim, tap the map to move the simulated phone.
 
@@ -71,12 +73,14 @@ Sign in with `STAFF_TOKEN`: any text of 12 or more characters that you choose, s
 |---|---|
 | Overview (`overview`) | Headline numbers, a 14-day chart, litter hotspots, current status of each station and bin. |
 | Reviews (`review`) | Unclear scans: view the photos, then approve, ask for cleanup or reject. |
-| Stations (`points`) | Add, move, edit, switch off or delete refill stations, bins and drop-offs, anywhere. Choose which codes each station accepts. Add several at once. Print QR codes. Hide visitors' points or make them official. |
-| Rewards (`rewards`) | Redeem codes; choose the badges and rewards of an area. |
-| Areas (`areas`) | Where the app works: circles or outlines drawn on the map, each with its own refill and scan limits. Anywhere else the app says "You are outside any service area". |
+| Stations (`points`) | Add, move, edit, switch off or delete refill stations, bins and drop-offs, anywhere. Choose which codes each station accepts. Add several at once. Print QR codes. Hide or delete points added in the app, or make them official. A station works for anyone standing in an area that covers it, whichever area was picked when it was added. |
+| Rewards (`rewards`) | Redeem codes; switch real rewards on or off; choose the badges and rewards of an area. Each unlocks at a preset condition (such as 5 bottles) or your own numbers, either once per person (nothing is used up) or every time (the bottles or campsites are spent). |
+| Areas (`areas`) | Where the app works: circles or outlines drawn on the map, each with its own refill and scan limits. Anywhere else the app says "You are outside any service area". Temporary test areas are listed here too. |
 | Settings (`settings`) | For every phone: minimum stay, scans per day, real rewards, visitors' points, AI models and instructions, announcement, scan details, photo retention. Also the photo test (`?tab=lab`), which spends real API credit. |
 
 The first four look at one area at a time, picked at the top.
+
+**Temporary test areas.** When someone uses a test server outside every service area, the app makes a test area around them (30 km in every direction, named after its position). **Set up as a named area** turns one into a proper area. It can bring in the stations, refills, scans and codes recorded in every test area inside it; without that, people there start again at zero, because progress is counted per area. Once an area is switched on, production preview works only inside your areas, unless "Work anywhere, for testing" is on in Settings.
 
 **Where it is stored.** In the database (`app_settings`, `areas`, `area_points`), so it survives restarts and deployments and never reaches GitHub. Each server instance reloads it every 10 seconds (`apps/api/src/admin/store.ts`). Order, strongest first: a phone's dev settings (test servers only), the dashboard, the server profile.
 
@@ -99,7 +103,7 @@ All under `/api`. Visitor calls identify the phone with an anonymous device id; 
 | `GET /regions/:id/submissions/:sid` | Poll a scan's result. |
 | `GET /regions/:id/me` · `POST /regions/:id/claims` | Your progress; claim a reward. |
 | `/staff/...` | `auth-check`, `lab/providers`, `:id/stats`, `:id/review`, `submissions/:sid/decision`, `:id/redeem`, `:id/station-codes`, `community-pois/:pid/hidden` |
-| `/staff/admin/...` | `state`, `settings`, `areas`, `areas/:id`, `areas/:id/points`, `areas/:id/points/import`, `areas/:id/points/:pid`, `areas/:id/visitor-points/:pid/adopt` |
+| `/staff/admin/...` | `state`, `settings`, `areas`, `areas/:id`, `areas/:id/points`, `areas/:id/points/import`, `areas/:id/points/:pid`, `areas/:id/visitor-points/:pid` (delete), `areas/:id/visitor-points/:pid/adopt` |
 
 ## AI model settings (`.env`)
 

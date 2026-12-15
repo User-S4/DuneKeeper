@@ -39,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: numb
     res = await fetch(`${BASE}${path}`, {
       ...init,
       signal: AbortSignal.timeout(timeout),
-      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(), ...devHeaders(dev), ...init.headers },
+      headers: { 'content-type': 'application/json', 'x-device-id': getDeviceId(dev.mode), ...devHeaders(dev), ...init.headers },
     });
   } catch (err) {
     // Without a timeout a stalled connection would hang forever and block the outbox behind it.
@@ -148,6 +148,7 @@ export const adminApi = {
   savePoint: (areaId: string, id: string | null, p: AdminPointInput) => send<{ id: string }>(id ? 'PUT' : 'POST', `${areaPath(areaId)}/points${id ? `/${encodeURIComponent(id)}` : ''}`, p),
   importPoints: (areaId: string, points: AdminPointInput[]) => send<{ added: number }>('POST', `${areaPath(areaId)}/points/import`, { points }),
   deletePoint: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/points/${encodeURIComponent(id)}`),
+  deleteVisitorPoint: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/visitor-points/${encodeURIComponent(id)}`),
   adoptPoint: (areaId: string, id: string) => send<{ id: string }>('POST', `${areaPath(areaId)}/visitor-points/${encodeURIComponent(id)}/adopt`),
 };
 

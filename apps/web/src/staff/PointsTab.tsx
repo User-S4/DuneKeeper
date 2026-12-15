@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { POI_TYPES, pointInArea, type AdminArea, type AdminPoint, type AdminPointInput, type LngLat, type PoiType, type StationCode } from '@app/shared';
+import { POI_TYPES, pointInArea, type AdminArea, type AdminPoint, type AdminPointInput, type AdminState, type LngLat, type PoiType, type StationCode } from '@app/shared';
 import { adminApi, staffApi, type AreaPoints } from '../api/client';
 import { ConfirmButton, Seg, Toggle } from '../components/controls';
 import { QrScanner } from '../components/QrScanner';
@@ -11,6 +11,9 @@ import { POI_COLORS } from '../map/poiStyle';
 import { AdminMap } from './AdminMap';
 import { StationCodes } from './StationCodes';
 import { ErrorNote, NameFields, PositionField, nameDraft, useAction, type SectionProps } from './shared';
+
+/** Whether campers at a position can use the app there: some area covers it, whichever one the point was made in. */
+const usableAt = (state: AdminState, pt: LngLat) => state.testAreasOn || state.areas.some((a) => a.active && a.source !== 'test' && pointInArea(pt, a.boundary));
 
 type View = { kind: 'list' } | { kind: 'edit'; point: AdminPoint | null } | { kind: 'import' } | { kind: 'print' };
 
@@ -55,7 +58,7 @@ export function PointsTab({ state, area, me }: SectionProps) {
     setView({ kind: 'list' });
   };
 
-  if (view.kind === 'edit') return <PointEditor key={view.point?.id ?? 'new'} area={area} point={view.point} others={all} me={me} onClose={back} onSaved={done} />;
+  if (view.kind === 'edit') return <PointEditor key={view.point?.id ?? 'new'} state={state} area={area} point={view.point} others={all} me={me} onClose={back} onSaved={done} />;
   if (view.kind === 'import') return <ImportPoints area={area} me={me} onClose={back} onSaved={done} />;
   if (view.kind === 'print') {
     const items = all.filter((p) => p.active && p.codes.length > 0).map((p) => ({ poiId: p.id, name: p.name, token: p.codes.find((c) => c.kind === 'qr' && c.enabled)?.code, shortCode: p.codes.find((c) => c.kind === 'number' && c.enabled)?.code }));
@@ -116,7 +119,7 @@ export function PointsTab({ state, area, me }: SectionProps) {
               <button className="row-button" onClick={() => setView({ kind: 'edit', point: p })}>
                 <PointLine p={p} lang={lang} />
               </button>
-              {!pointInArea(p.location, area.boundary) && <span className="tag tag-warn">{t('admin.points.outside')}</span>}
+              {!usableAt(state, p.location) && <span className="tag tag-warn">{t('admin.points.outside')}</span>}
               <span className="chevron" aria-hidden="true">
                 ›
               </span>
@@ -129,18 +132,20 @@ export function PointsTab({ state, area, me }: SectionProps) {
         <section className="card">
           <h3>{t('admin.points.visitors')}</h3>
           <p className="muted small">{t('admin.points.visitorsHint')}</p>
-          <ul className="list">
+          <ul className="list visitor-points">
             {shown(data.visitors).map((p) => (
               <li key={p.id} className={p.active ? '' : 'hidden-row'}>
                 <div className="row-button">
                   <PointLine p={p} lang={lang} />
                 </div>
+                {p.tester && <span className="tag">{t('admin.points.tester')}</span>}
                 <button className="btn small" disabled={busy} onClick={() => void run(() => staffApi.setPoiHidden(p.id, p.active).then(load))}>
                   {t(p.active ? 'staff.hide' : 'staff.show')}
                 </button>
                 <button className="btn small" disabled={busy || !state.canEdit} onClick={() => void run(() => adminApi.adoptPoint(area.id, p.id).then(load))}>
                   {t('admin.points.adopt')}
                 </button>
+                <ConfirmButton label={t('admin.delete')} confirm={t('admin.points.deleteConfirm')} disabled={busy || !state.canEdit} onConfirm={() => void run(() => adminApi.deleteVisitorPoint(area.id, p.id).then(load))} />
               </li>
             ))}
           </ul>
@@ -183,7 +188,7 @@ function PointLine({ p, lang }: { p: AdminPoint; lang: string }) {
   );
 }
 
-function PointEditor({ area, point, others, me, onClose, onSaved }: { area: AdminArea; point: AdminPoint | null; others: AdminPoint[]; me: LngLat | null; onClose: () => void; onSaved: () => Promise<void> }) {
+function PointEditor({ state, area, point, others, me, onClose, onSaved }: { state: AdminState; area: AdminArea; point: AdminPoint | null; others: AdminPoint[]; me: LngLat | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const { t } = useTranslation();
   const [type, setType] = useState<PoiType>(point?.type ?? 'refill_station');
   const [name, setName] = useState(nameDraft(point?.name));
@@ -201,7 +206,7 @@ function PointEditor({ area, point, others, me, onClose, onSaved }: { area: Admi
   const save = () =>
     run(async () => {
       const input: AdminPointInput = { type, name, location: location!, operator: operator || undefined, active, codes: type === 'refill_station' ? codes : undefined };
-      await adminApi.savePoint(area.id, point?.id ?? null, input);
+      await adminApi.savePoint(point?.regionId ?? area.id, point?.id ?? null, input);
       await onSaved();
     });
 
@@ -232,7 +237,7 @@ function PointEditor({ area, point, others, me, onClose, onSaved }: { area: Admi
             setJump((n) => n + 1);
           }}
         />
-        {location && !pointInArea(location, area.boundary) && <p className="banner rounded">{t('admin.points.outsideHint')}</p>}
+        {location && !usableAt(state, location) && <p className="banner rounded">{t('admin.points.outsideHint')}</p>}
         <label className="field">
           <span>{t('admin.points.operator')}</span>
           <input value={operator} maxLength={80} onChange={(e) => setOperator(e.target.value)} />
@@ -249,7 +254,7 @@ function PointEditor({ area, point, others, me, onClose, onSaved }: { area: Admi
               disabled={busy}
               onConfirm={() =>
                 void run(async () => {
-                  await adminApi.deletePoint(area.id, point.id);
+                  await adminApi.deletePoint(point.regionId, point.id);
                   await onSaved();
                 })
               }

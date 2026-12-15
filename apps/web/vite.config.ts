@@ -67,7 +67,8 @@ export default defineConfig({
             // Face-blur runtime and model: fetched once (when the scan page opens), then served offline.
             urlPattern: ({ url }) => url.pathname.startsWith('/mediapipe/'),
             handler: 'CacheFirst',
-            options: { cacheName: 'mediapipe', expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] } },
+            // The files are saved by fetch() but later loaded by a script tag, whose headers differ: ignore Vary or the saved copy is not found.
+            options: { cacheName: 'mediapipe', expiration: { maxEntries: 10 }, cacheableResponse: { statuses: [200] }, matchOptions: { ignoreVary: true } },
           },
           {
             // Basemap style and tile index: the index names the current tile version, so prefer a fresh one.

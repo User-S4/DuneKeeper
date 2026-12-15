@@ -17,6 +17,8 @@ interface Props {
   onMapTap?: (pt: LngLat) => void;
   /** While a point is being placed: where the pin is (null = not placed yet). Every tap, or dragging the pin, moves it. */
   placing?: { at: LngLat | null; onMove: (pt: LngLat) => void; show: number };
+  /** A point to open the map on, instead of the phone's position. */
+  focus?: LngLat | null;
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -28,7 +30,7 @@ const BLANK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [{ id
 const feature = (geometry: GeoJSON.Geometry, properties: GeoJSON.GeoJsonProperties = {}): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
 
 export function MapView(props: Props) {
-  const { region, pois, fix, visibleTypes, placing } = props;
+  const { region, pois, fix, visibleTypes, placing, focus } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -155,6 +157,16 @@ export function MapView(props: Props) {
     // Follows `target`, not every step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
+
+  // A point opened from another screen, above the sheet that covers the lower part.
+  const focusLng = focus?.[0];
+  const focusLat = focus?.[1];
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || focusLng === undefined || focusLat === undefined) return;
+    touched.current = true; // the first GPS position must not pull the map away again
+    map.easeTo({ center: [focusLng, focusLat], zoom: 15, offset: [0, -map.getContainer().clientHeight / 8], duration: 0 });
+  }, [focusLng, focusLat]);
 
   // The pin of the point being added.
   const pinLng = placing?.at?.[0];

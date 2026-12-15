@@ -6,7 +6,7 @@ import { ApiError, STAFF_TOKEN_KEY, adminApi, staffApi, type ReviewItem, type St
 import { localized } from '../i18n';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
-import { AreasTab } from '../staff/AreasTab';
+import { AreasTab, testAreaName } from '../staff/AreasTab';
 import { OverviewTab } from '../staff/OverviewTab';
 import { PointsTab } from '../staff/PointsTab';
 import { ReviewQueue } from '../staff/ReviewQueue';
@@ -24,7 +24,7 @@ const AREA_KEY = 'staff-area';
 /** The area to open with: the link's, the last one used, the one the device is in, else the first that is on. */
 function startArea(areas: AdminArea[], linked: string | null, at: LngLat | null): string | null {
   const has = (id: string | null | undefined) => (id && areas.some((a) => a.id === id) ? id : null);
-  return has(linked) ?? has(readLocal(AREA_KEY)) ?? areas.find((a) => a.source === 'admin' && a.active && at && pointInArea(at, a.boundary))?.id ?? areas.find((a) => a.source === 'admin' && a.active)?.id ?? areas.find((a) => a.toReview > 0)?.id ?? areas[0]?.id ?? null;
+  return has(linked) ?? has(readLocal(AREA_KEY)) ?? areas.find((a) => a.source === 'admin' && a.active && at && pointInArea(at, a.boundary))?.id ?? areas.find((a) => a.source === 'admin' && a.active)?.id ?? areas.find((a) => a.toReview > 0)?.id ?? areas.find((a) => a.source === 'test')?.id ?? areas[0]?.id ?? null;
 }
 
 export function StaffPage() {
@@ -134,7 +134,7 @@ export function StaffPage() {
     setAreaId(id);
   };
   const label = (a: AdminArea) => {
-    const name = a.source === 'test' ? t('admin.testAreaAt', { at: `${a.center[1].toFixed(2)}, ${a.center[0].toFixed(2)}` }) : localized(a.name, lang);
+    const name = a.source === 'test' ? testAreaName(t, a) : localized(a.name, lang);
     return `${name}${a.source === 'admin' && !a.active ? ` (${t('admin.points.off')})` : ''}${a.toReview ? ` · ${t('admin.toReview', { n: a.toReview })}` : ''}`;
   };
   const area = state?.areas.find((a) => a.id === areaId) ?? null;
@@ -159,13 +159,30 @@ export function StaffPage() {
           <label className="field inline area-pick no-print">
             <span>{t('admin.area')}</span>
             <select value={areaId ?? ''} onChange={(e) => pick(e.target.value)}>
-              {state.areas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {label(a)}
-                </option>
-              ))}
+              {(['admin', 'test', 'built_in'] as const).map((source) => {
+                const list = state.areas.filter((a) => a.source === source);
+                return (
+                  list.length > 0 && (
+                    <optgroup key={source} label={t(`admin.areaGroup.${source}`)}>
+                      {list.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {label(a)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
           </label>
+        )}
+        {state && area?.source === 'test' && PER_AREA.has(tab) && (
+          <section className="card no-print">
+            <p>{t('admin.testAreaNote')}</p>
+            <button className="btn small primary" disabled={!state.canEdit} onClick={() => setParams({ tab: 'areas', from: area.id })}>
+              {t('admin.areas.nameIt')}
+            </button>
+          </section>
         )}
         {state && PER_AREA.has(tab) && state.areas.length === 0 && (
           <section className="card">
@@ -190,7 +207,7 @@ export function StaffPage() {
         )}
         {section && section.state.areas.length > 0 && tab === 'points' && <PointsTab {...section} />}
         {section && section.state.areas.length > 0 && tab === 'rewards' && <RewardsTab key={areaId} {...section} />}
-        {section && tab === 'areas' && <AreasTab {...section} onSelect={pick} />}
+        {section && tab === 'areas' && <AreasTab {...section} onSelect={pick} from={params.get('from')} onFromDone={() => params.has('from') && setParams({ tab: 'areas' }, { replace: true })} />}
         {section && tab === 'settings' && <SettingsTab {...section} openPhotoTest={asked === 'lab'} />}
       </div>
     </div>

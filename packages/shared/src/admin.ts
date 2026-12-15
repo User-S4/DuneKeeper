@@ -39,6 +39,7 @@ export const AdminRewardSchema = z.object({
   title: NameSchema(80),
   partner: z.string().trim().max(80).optional(),
   cost: z.object({ bottlesSaved: z.number().int().min(0).max(10_000), cleanCampsites: z.number().int().min(0).max(1_000) }),
+  once: z.boolean().optional(),
 });
 export type AdminRewardInput = z.input<typeof AdminRewardSchema>;
 
@@ -54,6 +55,8 @@ export const AreaInputSchema = z.object({
     dailyRefillCap: z.number().int().min(1).max(1_000),
   }),
   rewards: z.array(AdminRewardSchema).max(40),
+  /** Move everything recorded in the temporary test areas inside this one into it. Not stored. */
+  includeTestAreas: z.boolean().optional(),
 });
 export type AreaInput = z.input<typeof AreaInputSchema>;
 
@@ -111,6 +114,8 @@ export interface AdminPoint {
   location: LngLat;
   operator?: string;
   active: boolean;
+  /** Added in dev mode: campers don't see it until it is made official. */
+  tester?: boolean;
   codes: StationCode[];
 }
 
@@ -196,7 +201,7 @@ export interface AdminArea {
 export interface AdminState {
   areas: AdminArea[];
   settings: AdminSettings;
-  /** The server's built-in values, shown where a setting is not changed. */
+  /** What campers get where a setting is not changed (on a test server: production preview). */
   defaults: { profile: ProfileSettings; primary: ModelChoice; backup: ModelChoice | null; scene: SceneMode };
   models: Array<{ provider: ModelChoice['provider']; models: string[] }>;
   /** This server can offer temporary test areas (never in production). */

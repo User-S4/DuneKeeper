@@ -187,6 +187,30 @@ describe('refill stations and codes', () => {
     expect((await refill(t, id, token)).reason).toBe('unknown_station');
   });
 
+  it('work where they stand, whichever area they were added under', async () => {
+    const t = makeTestApp('production', { staffToken: TOKEN });
+    const first = await makeArea(t);
+    const st = await makeStation(t, first, { location: FAR });
+    const code = st.codes[0]!.code;
+    // No area covers the spot yet; once one does, the station is there.
+    expect((await resolve(t, FAR)).match).toBe('none');
+    const second = await makeArea(t, { name: { en: 'Far Dunes', ar: '' }, shape: { type: 'circle', center: FAR, radiusM: 2000 } });
+    expect((await resolve(t, FAR)).region.id).toBe(second);
+    expect((await json(await get(t, `/api/regions/${second}/pois`))).pois.map((p: { id: string }) => p.id)).toContain(st.id);
+    expect((await refill(t, second, code, FAR)).accepted).toBe(true);
+    expect((await refill(t, second, code, HERE, DEVICE_2)).reason).toBe('outside_station_geofence');
+  });
+
+  it('show up in a test area around them on a test server', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    const here = (await resolve(t, HERE)).region.id;
+    const st = await makeStation(t, here, { location: FAR });
+    const there = (await resolve(t, FAR)).region.id;
+    expect(there).not.toBe(here);
+    const camper = { 'x-dev-token': '' };
+    expect((await json(await get(t, `/api/regions/${there}/pois`, undefined, camper))).pois.map((p: { id: string }) => p.id)).toEqual([st.id]);
+  });
+
   it('follow the rules set for their area', async () => {
     const t = makeTestApp('production', { staffToken: TOKEN });
     const id = await makeArea(t, { rules: { campsiteGeofenceMeters: 200, refillGeofenceMeters: 300, refillCooldownMinutes: 0, dailyRefillCap: 2 } });
@@ -220,6 +244,63 @@ describe('refill stations and codes', () => {
   });
 });
 
+describe('temporary test areas', () => {
+  const preview = { 'x-dev-token': '' };
+
+  it('can become one named area that keeps what was recorded in them', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    const first = (await resolve(t, HERE)).region.id;
+    const second = (await resolve(t, [20.02, 20.02])).region.id;
+    const far = (await resolve(t, FAR)).region.id;
+    for (const [test, at] of [[first, HERE], [second, [20.02, 20.02]], [far, FAR]] as Array<[string, [number, number]]>) {
+      const st = await makeStation(t, test, { location: at });
+      expect((await json(await post(t, `/api/regions/${test}/refills`, { clientId: crypto.randomUUID(), qrToken: st.codes[0]!.code, scannedAt: new Date().toISOString(), location: at, accuracy: 5 }, DEVICE, preview))).accepted).toBe(true);
+    }
+    expect((await state(t)).areas.filter((a) => a.source === 'test')).toHaveLength(3);
+
+    const id = await makeArea(t, { shape: { type: 'circle', center: HERE, radiusM: 30_000 }, includeTestAreas: true });
+    expect((await state(t)).areas.filter((a) => a.source === 'test').map((a) => a.id)).toEqual([far]);
+    const me = await json(await get(t, `/api/regions/${id}/me`, DEVICE, preview));
+    expect([me.bottlesSaved, me.refills[0].name.en]).toEqual([2, 'Tap']);
+    expect((await points(t, id)).points).toHaveLength(2);
+  });
+
+  it('are left alone unless asked', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    await makeStation(t, (await resolve(t, HERE)).region.id);
+    await makeArea(t);
+    expect((await state(t)).areas.filter((a) => a.source === 'test')).toHaveLength(1);
+  });
+});
+
+describe('points added in the app', () => {
+  const add = async (t: TestApp, region: string) =>
+    (await json(await post(t, `/api/regions/${region}/pois`, { clientId: crypto.randomUUID(), type: 'refill_station', name: 'Old tap', location: HERE, createdAt: new Date().toISOString() }, undefined, { 'x-dev-settings': encodeDevSettings({ mode: 'dev' }) }))).id as string;
+
+  it('can be deleted by staff only, and their codes stop working', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    const id = await makeArea(t);
+    const pid = await add(t, id);
+    expect((await call(t, 'DELETE', `/areas/${id}/visitor-points/${pid}`, undefined, 'wrong-token-here')).status).toBe(401);
+    expect((await points(t, id)).visitors).toHaveLength(1);
+    expect((await call(t, 'DELETE', `/areas/${id}/visitor-points/${pid}`)).status).toBe(200);
+    expect((await points(t, id)).visitors).toHaveLength(0);
+    expect((await refill(t, id, pid)).reason).toBe('unknown_station');
+    expect((await call(t, 'DELETE', `/areas/${id}/visitor-points/${pid}`)).status).toBe(404);
+  });
+
+  it('keep their name in the refill history when made official', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    const id = await makeArea(t);
+    const pid = await add(t, id);
+    expect((await refill(t, id, pid)).accepted).toBe(true);
+    const name = async () => (await json(await get(t, `/api/regions/${id}/me`))).refills[0].name;
+    expect(await name()).toEqual({ en: 'Old tap' });
+    await call(t, 'POST', `/areas/${id}/visitor-points/${pid}/adopt`);
+    expect(await name()).toEqual({ en: 'Old tap' });
+  });
+});
+
 describe('rewards', () => {
   it('can be added and removed, and claimed codes keep their name', async () => {
     const t = makeTestApp('production', { staffToken: TOKEN });
@@ -233,6 +314,42 @@ describe('rewards', () => {
     expect([me.claims[0].title.en, me.claims[0].test]).toEqual(['Free coffee', false]);
     const redeemed = await t.app.request(`/api/staff/${id}/redeem`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ code }) });
     expect((await json(redeemed)).title.en).toBe('Free coffee');
+  });
+
+  it('can be given once per person when a total is reached, without using it up', async () => {
+    const t = makeTestApp('production', { staffToken: TOKEN });
+    const cost = { bottlesSaved: 2, cleanCampsites: 0 };
+    const id = await makeArea(t, {
+      rules: { campsiteGeofenceMeters: 200, refillGeofenceMeters: 75, refillCooldownMinutes: 0, dailyRefillCap: 8 },
+      rewards: [
+        { kind: 'voucher', title: { en: 'Once' }, cost, once: true },
+        { kind: 'voucher', title: { en: 'Every' }, cost },
+      ],
+    });
+    const [once, every] = (await state(t)).areas[0]!.rewards;
+    const code = (await makeStation(t, id)).codes[0]!.code;
+    const claim = async (rewardId: string) => {
+      const r = await post(t, `/api/regions/${id}/claims`, { clientId: crypto.randomUUID(), rewardId });
+      return r.status === 201 ? 'ok' : (await json(r)).error;
+    };
+    await refill(t, id, code);
+    expect(await claim(once!.id)).toBe('insufficient_balance');
+    await refill(t, id, code);
+    expect([await claim(once!.id), await claim(once!.id)]).toEqual(['ok', 'already_claimed']);
+    expect([await claim(every!.id), await claim(every!.id)]).toEqual(['ok', 'insufficient_balance']);
+  });
+
+  it('are real in production preview unless switched off, and never in dev mode', async () => {
+    const t = makeTestApp('field', { staffToken: TOKEN });
+    const id = await makeArea(t);
+    const real = async (headers: Record<string, string>) => (await json(await get(t, `/api/regions/${id}/me`, undefined, headers))).rewardsAreReal;
+    const preview = { 'x-dev-token': '' };
+    const dev = { 'x-dev-settings': encodeDevSettings({ mode: 'dev' }) };
+    expect([await real(preview), await real(dev), (await state(t)).defaults.profile.rewardsAreReal]).toEqual([true, false, true]);
+    await settings(t, { rewardsAreReal: true });
+    expect(await real(dev)).toBe(false);
+    await settings(t, { rewardsAreReal: false });
+    expect(await real(preview)).toBe(false);
   });
 });
 

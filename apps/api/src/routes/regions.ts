@@ -5,10 +5,11 @@ import {
   haversineMeters,
   pointInArea,
   type LngLat,
-  locationChecksOn,
+  anywhereOn,
 } from '@app/shared';
 import { changes, schema } from '../db';
 import { listPois as listPoisFor } from '../regions/pois';
+import type { Audience } from '../regions/registry';
 import { isDeviceId, type AppDeps, type AppEnv } from '../context';
 
 /** With a real location (and location checks on), a status report must come from near the point it describes. */
@@ -25,7 +26,7 @@ function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat |
 export function regionRoutes({ db, regions }: AppDeps) {
   const app = new Hono<AppEnv>();
 
-  const listPois = (regionId: string) => listPoisFor(db, regions, regionId);
+  const listPois = (regionId: string, audience: Audience) => listPoisFor(db, regions, regionId, audience);
 
   app.get('/resolve', (c) => {
     const pt = parseLngLat(c.req.query('lat'), c.req.query('lng'));
@@ -34,7 +35,7 @@ export function regionRoutes({ db, regions }: AppDeps) {
 
   /** Every area with its points, saved on the phone so the app works where there is no signal. */
   app.get('/offline', async (c) => {
-    const areas = await Promise.all(regions.offlineAreas().map(async (region) => ({ region, pois: await listPois(region.id) })));
+    const areas = await Promise.all(regions.offlineAreas().map(async (region) => ({ region, pois: await listPois(region.id, c.get('audience')) })));
     return c.json({ areas });
   });
 
@@ -46,7 +47,7 @@ export function regionRoutes({ db, regions }: AppDeps) {
   app.get('/:regionId/pois', async (c) => {
     const regionId = c.req.param('regionId');
     if (!regions.view(regionId)) return c.json({ error: 'region_not_found' }, 404);
-    return c.json({ pois: await listPois(regionId) });
+    return c.json({ pois: await listPois(regionId, c.get('audience')) });
   });
 
   app.post('/:regionId/pois', async (c) => {
@@ -74,6 +75,7 @@ export function regionRoutes({ db, regions }: AppDeps) {
         lat: input.data.location[1],
         deviceId,
         createdAt: input.data.createdAt,
+        tester: c.get('audience') === 'testers',
       })
       .onConflictDoNothing()
       .run();
@@ -90,10 +92,10 @@ export function regionRoutes({ db, regions }: AppDeps) {
     if (!input.success) return c.json({ error: 'invalid_body', issues: input.error.issues }, 400);
     const r = input.data;
 
-    const poi = (await listPois(regionId)).find((p) => p.id === r.poiId);
+    const poi = (await listPois(regionId, c.get('audience'))).find((p) => p.id === r.poiId);
     if (!poi) return c.json({ error: 'poi_not_found' }, 404);
     if (new Date(r.reportedAt).getTime() > Date.now() + 5 * 60_000) return c.json({ error: 'reported_in_future' }, 422);
-    if (c.get('profile').location !== 'simulated' && locationChecksOn(c.get('dev'))) {
+    if (c.get('profile').location !== 'simulated' && !anywhereOn(c.get('dev'))) {
       if (!r.location) return c.json({ error: 'location_required' }, 422);
       if (haversineMeters(r.location, poi.location) > REPORT_MAX_DISTANCE_M) return c.json({ error: 'too_far_from_point' }, 422);
     }
@@ -113,6 +115,7 @@ export function regionRoutes({ db, regions }: AppDeps) {
         deviceId,
         reportedAt: r.reportedAt,
         receivedAt: new Date().toISOString(),
+        tester: c.get('audience') === 'testers',
       })
       .onConflictDoNothing()
       .run();

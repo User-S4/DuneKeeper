@@ -17,6 +17,9 @@ import { outbox } from '../sync/outbox';
 import { useOutbox } from '../sync/useOutbox';
 import type { Fix } from '../location/sources';
 
+/** Recorded for a check-in at the last known position: imprecise, so staff judge the distance rather than a rule. */
+const OLD_FIX_ACCURACY_M = 200;
+
 export function reasonText(t: TFunction, reason: string): string {
   if (reason.startsWith('check:')) return t(`reasons.check.${reason.slice(6)}`);
   if (reason.startsWith('staff:')) return t(`reasons.staff.${reason.slice(6)}`);
@@ -36,7 +39,8 @@ export function LeaveCleanPage() {
 
   const fixRef = useRef<Fix | null>(fix);
   useEffect(() => {
-    fixRef.current = fix;
+    // Scan photos carry only a current position; without one, staff check the scan.
+    fixRef.current = fix?.old ? null : fix;
   }, [fix]);
 
   // Fetch the face-blur runtime while there is signal, so it is cached before the scan is uploaded.
@@ -67,7 +71,15 @@ export function LeaveCleanPage() {
   const latest: SubmissionSummary | undefined = summary?.submissions[0];
   const minFrames = capture.captureMode === 'timed' || capture.captureMode === null ? (profile?.verification.minFrames ?? 4) : guided.minFrames;
   const minStay = profile?.verification.minCheckinAgeMinutes ?? 0;
-  const stayMinutes = checkin ? Math.floor((Date.now() - new Date(checkin.checkedInAt).getTime()) / 60_000) : 0;
+  // The server refuses scans taken before the minimum stay is over, so the scan stays locked until then.
+  const waitMs = checkin ? Math.max(0, new Date(checkin.checkedInAt).getTime() + minStay * 60_000 - Date.now()) : 0;
+  const waitMinutes = Math.ceil(waitMs / 60_000);
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    if (!waitMs) return;
+    const id = window.setTimeout(() => setNow(Date.now()), Math.min(waitMs + 50, 15_000));
+    return () => window.clearTimeout(id);
+  });
   const distance = checkin && fix ? haversineMeters(fix.position, checkin.location) : null;
   const tooFar = distance !== null && region ? distance > region.rules.campsiteGeofenceMeters : false;
 
@@ -81,7 +93,7 @@ export function LeaveCleanPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [checkinAnyway, setCheckinAnyway] = useState(false);
-  const weakFix = !!fix && fix.accuracy > GOOD_FIX_ACCURACY_M && !checkinAnyway;
+  const weakFix = !!fix && (!!fix.old || fix.accuracy > GOOD_FIX_ACCURACY_M) && !checkinAnyway;
   async function submit() {
     if (!regionId || !checkin || !capture.startedAt) return;
     setSubmitting(true);
@@ -219,11 +231,11 @@ export function LeaveCleanPage() {
         <section className="card">
           <h2>{t('clean.checkinTitle')}</h2>
           <p>{t('clean.checkinHint')}</p>
-          {fix && weakFix && <WeakGpsNotice accuracy={fix.accuracy} onUseAnyway={() => setCheckinAnyway(true)} />}
+          {fix && weakFix && <WeakGpsNotice fix={fix} onUseAnyway={() => setCheckinAnyway(true)} />}
           <button
             className="btn primary big"
             disabled={!fix || weakFix}
-            onClick={() => fix && void checkIn(fix.position, fix.accuracy).then(() => notify({ tone: 'ok', key: 'clean.checkedIn' }))}
+            onClick={() => fix && void checkIn(fix.position, fix.old ? Math.max(fix.accuracy, OLD_FIX_ACCURACY_M) : fix.accuracy).then(() => notify({ tone: 'ok', key: 'clean.checkedIn' }))}
           >
             {fix ? t('clean.checkinButton') : t('status.locating')}
           </button>
@@ -236,7 +248,6 @@ export function LeaveCleanPage() {
             {t('clean.checkedInAt', { time: formatRelativeTime(checkin.checkedInAt, lang) })}
             {distance !== null && ` · ${t('clean.fromCheckin', { distance: formatDistance(distance, lang) })}`}
           </p>
-          {stayMinutes < minStay && <p className="banner">{t('clean.minStay', { minutes: minStay - stayMinutes })}</p>}
           {tooFar && <p className="banner">{t('clean.tooFar')}</p>}
         </section>
       )}
@@ -316,7 +327,8 @@ export function LeaveCleanPage() {
                 </div>
                 <p className="muted small">{t(`clean.anchor.hint_${anchor}`)}</p>
               </fieldset>
-              <button className="btn primary big" onClick={() => void capture.start()}>
+              {waitMs > 0 && <p className="banner">{t('clean.minStay', { minutes: waitMinutes })}</p>}
+              <button className="btn primary big" disabled={waitMs > 0} onClick={() => void capture.start()}>
                 {t('clean.startScan')}
               </button>
               <p className="muted small">{t('clean.privacy')}</p>

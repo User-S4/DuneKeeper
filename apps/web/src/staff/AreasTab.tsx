@@ -1,28 +1,31 @@
 import { useMemo, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { AREA_MAX_RADIUS_M, AREA_MIN_RADIUS_M, RegionRulesSchema, areaBoundary, type AdminArea, type AreaInput, type AreaShape, type LngLat, type RegionRules } from '@app/shared';
+import { AREA_MAX_RADIUS_M, AREA_MIN_RADIUS_M, RegionRulesSchema, areaBoundary, pointInArea, type AdminArea, type AreaInput, type AreaShape, type LngLat, type RegionRules } from '@app/shared';
 import { adminApi } from '../api/client';
 import { ConfirmButton, NumberSetting, Seg, Toggle } from '../components/controls';
 import { localized } from '../i18n';
 import { AdminMap } from './AdminMap';
+import { STARTER_REWARDS } from './rewardPresets';
 import { ErrorNote, NameFields, PositionField, nameDraft, useAction, type SectionProps } from './shared';
 
 const DEFAULT_RULES = RegionRulesSchema.parse({});
-/** A new area starts with badges only; prizes are added once there is a partner. */
-const STARTER_REWARDS: AreaInput['rewards'] = [
-  { kind: 'badge', title: { en: 'First Refill', ar: 'أول تعبئة' }, cost: { bottlesSaved: 1, cleanCampsites: 0 } },
-  { kind: 'badge', title: { en: 'Camel Guardian', ar: 'حارس الإبل' }, cost: { bottlesSaved: 0, cleanCampsites: 1 } },
-];
-
 /** The stored form of an area, for saving it again with changes. */
 export const areaInput = (a: AdminArea): AreaInput => ({ name: a.name as AreaInput['name'], active: a.active, shape: a.shape!, rules: a.rules, rewards: a.rewards });
 
 const km = (m: number) => Math.round(m / 10) / 100;
 
-/** Where the app works. */
-export function AreasTab({ state, me, reload, onSelect }: SectionProps & { onSelect: (id: string) => void }) {
+export const testAreaName = (t: TFunction, a: AdminArea) => t('admin.testAreaAt', { at: `${a.center[1].toFixed(2)}, ${a.center[0].toFixed(2)}` });
+
+/** Where the app works. `from`: a test area to turn into a named one. */
+export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: SectionProps & { onSelect: (id: string) => void; from: string | null; onFromDone: () => void }) {
   const { t, i18n } = useTranslation();
-  const [editing, setEditing] = useState<AdminArea | 'new' | null>(null);
+  const tests = state.areas.filter((a) => a.source === 'test');
+  const [editing, setEditing] = useState<AdminArea | 'new' | null>(() => tests.find((a) => a.id === from) ?? null);
+  const close = () => {
+    setEditing(null);
+    onFromDone();
+  };
   const own = state.areas.filter((a) => a.source === 'admin');
   const builtIn = state.areas.filter((a) => a.source === 'built_in');
   const { busy, error, run } = useAction();
@@ -31,14 +34,17 @@ export function AreasTab({ state, me, reload, onSelect }: SectionProps & { onSel
   if (editing)
     return (
       <AreaEditor
-        area={editing === 'new' ? null : editing}
+        area={editing === 'new' || editing.source === 'test' ? null : editing}
+        start={editing !== 'new' && editing.source === 'test' ? editing : null}
+        tests={tests}
+        keepsTestAreas={state.settings.testAreas === true || !state.testAreasOn || onCount > 0}
         others={own}
         me={me}
-        onClose={() => setEditing(null)}
+        onClose={close}
         onSaved={async (id) => {
           await reload();
           if (id) onSelect(id);
-          setEditing(null);
+          close();
         }}
       />
     );
@@ -82,6 +88,22 @@ export function AreasTab({ state, me, reload, onSelect }: SectionProps & { onSel
           </ul>
         </>
       )}
+      {tests.length > 0 && (
+        <section className="card">
+          <h3>{t('admin.areas.tests')}</h3>
+          <p className="muted small">{t('admin.areas.testsHint')}</p>
+          <ul className="list">
+            {tests.map((a) => (
+              <li key={a.id}>
+                <span>{testAreaName(t, a)}</span>
+                <button className="btn small" disabled={!state.canEdit} onClick={() => setEditing(a)}>
+                  {t('admin.areas.nameIt')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {builtIn.length > 0 && (
         <p className="muted small">
           {t('admin.areas.builtIn')} {builtIn.map((a) => localized(a.name, i18n.language)).join(', ')}
@@ -91,13 +113,16 @@ export function AreasTab({ state, me, reload, onSelect }: SectionProps & { onSel
   );
 }
 
-function AreaEditor({ area, others, me, onClose, onSaved }: { area: AdminArea | null; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
+/** How far a test area reaches, and so the size suggested when it is given a name. */
+const TEST_AREA_RADIUS_M = 30_000;
+
+function AreaEditor({ area, start, tests, keepsTestAreas, others, me, onClose, onSaved }: { area: AdminArea | null; /** A test area to start from. */ start: AdminArea | null; tests: AdminArea[]; keepsTestAreas: boolean; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
   const { t } = useTranslation();
   const [name, setName] = useState(nameDraft(area?.name));
   const [active, setActive] = useState(area?.active ?? true);
   const [kind, setKind] = useState<AreaShape['type']>(area?.shape?.type ?? 'circle');
-  const [center, setCenter] = useState<LngLat | null>(area ? (area.shape?.type === 'circle' ? area.shape.center : area.center) : null);
-  const [radiusM, setRadiusM] = useState(area?.shape?.type === 'circle' ? area.shape.radiusM : 5_000);
+  const [center, setCenter] = useState<LngLat | null>(area ? (area.shape?.type === 'circle' ? area.shape.center : area.center) : (start?.center ?? null));
+  const [radiusM, setRadiusM] = useState(area?.shape?.type === 'circle' ? area.shape.radiusM : start ? TEST_AREA_RADIUS_M : 5_000);
   const [corners, setCorners] = useState<LngLat[]>(area?.shape?.type === 'polygon' ? area.shape.points : []);
   const [rules, setRules] = useState<RegionRules>(area?.rules ?? DEFAULT_RULES);
   // Pasted positions and "my position" move the map; taps don't, the admin is already looking there.
@@ -113,11 +138,13 @@ function AreaEditor({ area, others, me, onClose, onSaved }: { area: AdminArea | 
     () => [...others.filter((o) => o.id !== area?.id).map((o) => ({ id: o.id, boundary: o.boundary })), ...(boundary ? [{ id: 'draft', boundary, current: true }] : [])],
     [others, area, boundary],
   );
+  const testsInside = useMemo(() => (boundary ? tests.filter((a) => pointInArea(a.center, boundary)) : []), [tests, boundary]);
+  const [include, setInclude] = useState(!area);
   const setRule = (k: keyof RegionRules) => (v: number | undefined) => setRules((r) => ({ ...r, [k]: v ?? DEFAULT_RULES[k] }));
 
   const save = () =>
     run(async () => {
-      const { id } = await adminApi.saveArea(area?.id ?? null, { name, active, shape: shape!, rules, rewards: area?.rewards ?? STARTER_REWARDS });
+      const { id } = await adminApi.saveArea(area?.id ?? null, { name, active, shape: shape!, rules, rewards: area?.rewards ?? STARTER_REWARDS, includeTestAreas: include && testsInside.length > 0 });
       await onSaved(id);
     });
 
@@ -130,7 +157,7 @@ function AreaEditor({ area, others, me, onClose, onSaved }: { area: AdminArea | 
           corners={kind === 'polygon' ? corners : []}
           pin={kind === 'circle' ? center : null}
           me={me}
-          view={boundary && (area || jump) ? { key: `area:${jump}`, boundary } : { key: `start:${jump}`, center: me ?? others[0]?.center, zoom: me ? 12 : others[0] ? 9 : undefined }}
+          view={boundary && (area || start || jump) ? { key: `area:${jump}`, boundary } : { key: `start:${jump}`, center: me ?? others[0]?.center, zoom: me ? 12 : others[0] ? 9 : undefined }}
           onTap={(pt) => (kind === 'circle' ? setCenter(pt) : setCorners((c) => (c.length < 200 ? [...c, pt] : c)))}
         />
       </div>
@@ -138,6 +165,8 @@ function AreaEditor({ area, others, me, onClose, onSaved }: { area: AdminArea | 
         <h2>{area ? t('admin.areas.edit') : t('admin.areas.add')}</h2>
         <NameFields value={name} onChange={setName} />
         <Toggle label={t('admin.areas.active')} hint={t('admin.areas.activeHint')} checked={active} onChange={setActive} />
+        {!keepsTestAreas && active && <p className="banner rounded">{t('admin.areas.firstNote')}</p>}
+        {testsInside.length > 0 && <Toggle label={t('admin.areas.include')} hint={t('admin.areas.includeHint', { list: testsInside.map((a) => testAreaName(t, a)).join(' · ') })} checked={include} onChange={setInclude} />}
 
         <h3>{t('admin.areas.where')}</h3>
         <Seg

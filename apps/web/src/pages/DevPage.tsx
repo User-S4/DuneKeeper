@@ -206,6 +206,12 @@ export function DevPage() {
         <Row label={t('dev.locationChecks')} hint={t('dev.locationChecksHint')}>
           <input type="checkbox" className="switch" checked={s.locationChecks !== false} onChange={(e) => devSettings.update({ locationChecks: e.target.checked })} />
         </Row>
+        <Row label={t('dev.anywhere')} hint={t('dev.anywhereHint')}>
+          <input type="checkbox" className="switch" checked={s.anywhere !== false} onChange={(e) => devSettings.update({ anywhere: e.target.checked })} />
+        </Row>
+        <Row label={t('dev.refillLimits')} hint={t('dev.refillLimitsHint')}>
+          <input type="checkbox" className="switch" checked={s.refillLimits === true} onChange={(e) => devSettings.update({ refillLimits: e.target.checked })} />
+        </Row>
         <Row label={t('dev.checkinWait')}>
           <Seg
             value={wait}

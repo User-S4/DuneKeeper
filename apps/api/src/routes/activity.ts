@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
@@ -11,7 +11,8 @@ import {
   type RefillRejectReason,
   type RewardClaim,
   type SubmissionSummary,
-  locationChecksOn,
+  anywhereOn,
+  refillLimitsOn,
 } from '@app/shared';
 import { changes, schema, type Db } from '../db';
 import { requireDevice, type AppDeps, type AppEnv } from '../context';
@@ -87,7 +88,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
       return c.json({ accepted: existing.accepted, reason: existing.reason, poiId: existing.poiId, duplicate: true });
     }
 
-    const station = await regions.findStationByToken(regionId, r.qrToken, db);
+    const station = await regions.findStationByToken(regionId, r.qrToken, db, c.get('audience'), r.location);
     const scannedMs = new Date(r.scannedAt).getTime();
     let reason: RefillRejectReason | null = null;
 
@@ -95,7 +96,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
     else if (!station.on) reason = 'code_off';
     else if (scannedMs > Date.now() + 5 * 60_000) reason = 'in_future';
     else if (Date.now() - scannedMs > c.get('profile').verification.maxSyncDelayHours * 3_600_000) reason = 'too_old';
-    else if (c.get('profile').location !== 'simulated' && locationChecksOn(c.get('dev'))) {
+    else if (c.get('profile').location !== 'simulated' && !anywhereOn(c.get('dev'))) {
       if (!r.location) reason = 'location_required';
       else {
         const allowance = region.rules.refillGeofenceMeters + Math.min(r.accuracy ?? 0, MAX_ACCURACY_CREDIT_M);
@@ -103,7 +104,8 @@ export function activityRoutes({ db, regions }: AppDeps) {
       }
     }
 
-    if (!reason && station) {
+    const limits = refillLimitsOn(c.get('dev'));
+    if (!reason && station && limits && region.rules.refillCooldownMinutes > 0) {
       // Symmetric window: scans synced late from the offline queue can arrive out of order.
       const cooldownMs = region.rules.refillCooldownMinutes * 60_000;
       const cooldownStart = new Date(scannedMs - cooldownMs).toISOString();
@@ -127,7 +129,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
         )?.n ?? 0;
       if (recentHere > 0) reason = 'cooldown';
     }
-    if (!reason) {
+    if (!reason && limits) {
       const dayStart = new Date(scannedMs - 86_400_000).toISOString();
       const today =
         (
@@ -246,6 +248,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
       .limit(20)
       .all();
 
+    const names = await regions.pointNames(regionId, refillRows.flatMap((r) => r.poiId ?? []), db);
     const ci = await latestCheckin(db, regionId, deviceId);
     const summary: MySummary = {
       regionId,
@@ -256,7 +259,7 @@ export function activityRoutes({ db, regions }: AppDeps) {
       claims,
       checkin: ci ? { clientId: ci.clientId, location: [ci.lng, ci.lat], checkedInAt: ci.checkedInAt } : null,
       submissions,
-      refills: refillRows.map((r) => ({ clientId: r.clientId, poiId: r.poiId ?? '', scannedAt: r.scannedAt })),
+      refills: refillRows.map((r) => ({ clientId: r.clientId, poiId: r.poiId ?? '', name: names.get(r.poiId ?? '') ?? null, scannedAt: r.scannedAt })),
       rewardsAreReal: c.get('profile').rewardsAreReal,
     };
     return c.json(summary);
@@ -280,28 +283,37 @@ export function activityRoutes({ db, regions }: AppDeps) {
     const outcome = await (async () => {
       const existing = await db.select().from(schema.claims).where(eq(schema.claims.clientId, input.data.clientId)).get();
       if (existing) return existing.deviceId === deviceId ? { claim: existing, duplicate: true } : { error: 'client_id_conflict' as const };
-      const { balance } = await ledger(db, regionId, deviceId);
-      if (balance.bottlesSaved < reward.cost.bottlesSaved || balance.cleanCampsites < reward.cost.cleanCampsites) {
+      const test = !c.get('profile').rewardsAreReal;
+      const { balance, ...totals } = await ledger(db, regionId, deviceId);
+      const have = reward.once ? totals : balance;
+      if (have.bottlesSaved < reward.cost.bottlesSaved || have.cleanCampsites < reward.cost.cleanCampsites) {
         return { error: 'insufficient_balance' as const };
       }
+      if (reward.once) {
+        const t = schema.claims;
+        const had = await db.select({ id: t.id }).from(t).where(and(eq(t.regionId, regionId), eq(t.deviceId, deviceId), eq(t.rewardId, reward.id), eq(t.test, test))).get();
+        if (had) return { error: 'already_claimed' as const };
+      }
       const claim = {
-        id: randomUUID(),
+        // For a once-only reward the id is fixed, so two claims at the same moment can't both be stored.
+        id: reward.once ? createHash('sha256').update([regionId, deviceId, reward.id, test].join('|')).digest('hex').slice(0, 32) : randomUUID(),
         clientId: input.data.clientId,
         regionId,
         deviceId,
         rewardId: reward.id,
         code: claimCode(),
-        costBottles: reward.cost.bottlesSaved,
-        costCampsites: reward.cost.cleanCampsites,
+        costBottles: reward.once ? 0 : reward.cost.bottlesSaved,
+        costCampsites: reward.once ? 0 : reward.cost.cleanCampsites,
         claimedAt: new Date().toISOString(),
         redeemedAt: null,
-        test: !c.get('profile').rewardsAreReal,
+        test,
       };
-      await db.insert(schema.claims).values(claim).run();
+      const stored = await db.insert(schema.claims).values(claim).onConflictDoNothing({ target: schema.claims.id }).run();
+      if (!changes(stored)) return { error: 'already_claimed' as const };
       return { claim, duplicate: false };
     })();
 
-    if ('error' in outcome) return c.json({ error: outcome.error }, outcome.error === 'client_id_conflict' ? 409 : 422);
+    if ('error' in outcome) return c.json({ error: outcome.error }, outcome.error === 'insufficient_balance' ? 422 : 409);
     return c.json({ code: outcome.claim.code, id: outcome.claim.id, duplicate: outcome.duplicate }, outcome.duplicate ? 200 : 201);
   });
 

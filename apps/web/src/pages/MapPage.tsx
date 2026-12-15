@@ -1,19 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { testAreaAt, type LngLat, type PoiType } from '@app/shared';
 import { AddPointForm } from '../components/AddPointForm';
 import { DebugPanel } from '../components/DebugPanel';
 import { PoiSheet } from '../components/PoiSheet';
+import { formatRelativeTime } from '../lib/format';
 import { MapView } from '../map/MapView';
 import { POI_COLORS, POI_ORDER } from '../map/poiStyle';
 import { useDevSettings } from '../dev/settings';
 import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 
 export function MapPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { config, fix, locationError, resolution, pois, simMoveTo } = useRuntime();
   const [visible, setVisible] = useState<Set<PoiType>>(() => new Set(POI_ORDER));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Other screens can open the map on one point: /?point=<id>.
+  const [params, setParams] = useSearchParams();
+  const linked = params.get('point');
+  const [selectedId, setSelectedId] = useState<string | null>(linked);
   const [adding, setAdding] = useState(false);
   // Dev mode places points anywhere on the map; campers add them where they stand.
   const anywhere = useDevSettings().mode === 'dev' && !!config?.devAllowed;
@@ -22,6 +27,11 @@ export function MapPage() {
   const [showPin, setShowPin] = useState(0);
   const selected = useMemo(() => pois.find((p) => p.id === selectedId) ?? null, [pois, selectedId]);
   const regionId = resolution?.region?.id ?? null;
+  const focus = useMemo(() => pois.find((p) => p.id === linked)?.location ?? null, [pois, linked]);
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    if (linked && id !== linked) setParams({}, { replace: true });
+  };
 
   const toggle = (type: PoiType) =>
     setVisible((prev) => {
@@ -33,8 +43,9 @@ export function MapPage() {
 
   let banner: string | null = null;
   if (locationError === 'denied') banner = t('status.locationDenied');
-  else if (locationError && navigator.onLine) banner = t('status.locationUnavailable');
+  else if (locationError && navigator.onLine && !fix) banner = t('status.locationUnavailable');
   else if (config && !fix) banner = t(navigator.onLine ? 'status.locating' : 'status.locatingOffline');
+  else if (fix?.old) banner = t('status.lastPosition', { time: formatRelativeTime(new Date(fix.timestamp).toISOString(), i18n.language) });
   else if (resolution && !resolution.region) banner = t(areaMessage(resolution));
   else if (resolution?.match === 'adhoc') banner = t('region.adhoc');
 
@@ -61,7 +72,7 @@ export function MapPage() {
       />
     );
   else if (adding && fix && regionId) bottom = <AddPointForm regionId={regionId} fix={fix} onDone={() => setAdding(false)} />;
-  else if (selected && regionId) bottom = <PoiSheet poi={selected} regionId={regionId} fix={fix} onClose={() => setSelectedId(null)} />;
+  else if (selected && regionId) bottom = <PoiSheet poi={selected} regionId={regionId} fix={fix} onClose={() => select(null)} />;
   else
     bottom = (
       <div className="bottom-row">
@@ -83,8 +94,9 @@ export function MapPage() {
         visibleTypes={visible}
         onSelectPoi={(id) => {
           setAdding(false);
-          setSelectedId(id);
+          select(id);
         }}
+        focus={focus}
         onMapTap={simMoveTo ?? undefined}
         placing={adding && anywhere ? { at: pin, onMove: setPin, show: showPin } : undefined}
       />

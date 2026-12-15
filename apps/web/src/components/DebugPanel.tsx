@@ -7,7 +7,7 @@ import { useRuntime } from '../profile/RuntimeContext';
 /** Shown in sim and field profiles only. Collapsed by default so it never hides the map. */
 export function DebugPanel() {
   const { t, i18n } = useTranslation();
-  const { config, fix, resolution, simMoveTo } = useRuntime();
+  const { config, fix, resolution, offlineReady, simMoveTo } = useRuntime();
   const [open, setOpen] = useState(false);
   if (!config?.profile.debugPanel) return null;
 
@@ -24,6 +24,8 @@ export function DebugPanel() {
         <dd>{resolution?.region ? localized(resolution.region.name, i18n.language) : '-'}</dd>
         <dt>{t('debug.match')}</dt>
         <dd dir="ltr">{resolution?.match ?? '-'}</dd>
+        <dt>{t('debug.offline')}</dt>
+        <dd>{t(offlineReady ? 'debug.offlineYes' : 'debug.offlineNo')}</dd>
         <dt>{t('debug.vision')}</dt>
         <dd dir="ltr">
           {config.vision.provider} / {config.vision.model}

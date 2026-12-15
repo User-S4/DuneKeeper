@@ -43,6 +43,10 @@ export const DevSettingsSchema = z.object({
   camera: z.enum(['device', 'simulated']).optional(),
   /** Off: the campsite-distance and region-boundary checks are skipped (e.g. testing at a desk). */
   locationChecks: z.boolean().optional(),
+  /** Refills and status reports work from anywhere, at any station (on unless turned off). */
+  anywhere: z.boolean().optional(),
+  /** The wait between refills and the daily cap apply (off unless turned on). */
+  refillLimits: z.boolean().optional(),
   /** Blur people on the phone before upload (on unless turned off). */
   blurPeople: z.boolean().optional(),
   verification: z
@@ -151,6 +155,7 @@ export function effectiveProfile(server: ProfileSettings, s: DevSettings | null 
       camera: 'device',
       allowMockVision: server.allowMockVision,
       allowCommunityPoiCreation: prod.allowCommunityPoiCreation,
+      rewardsAreReal: prod.rewardsAreReal,
       debugPanel: false,
       verification: { ...prod.verification },
       guidedScan: { ...prod.guidedScan },
@@ -161,6 +166,9 @@ export function effectiveProfile(server: ProfileSettings, s: DevSettings | null 
     location: s.location ?? server.location,
     camera: s.camera ?? server.camera,
     debugPanel: true,
+    // Testers can always add points. Their refills can come from anywhere, so what they earn is never real.
+    allowCommunityPoiCreation: true,
+    rewardsAreReal: false,
     verification: { ...server.verification, ...defined(s.verification) },
     guidedScan: { ...server.guidedScan, ...defined(s.guidedScan) },
   });
@@ -174,6 +182,16 @@ export function sceneOf(s: DevSettings | null | undefined, admin?: AdminSettings
 /** Whether the location checks run for a scan. */
 export function locationChecksOn(s: DevSettings | null | undefined): boolean {
   return s?.mode === 'dev' ? s.locationChecks !== false : true;
+}
+
+/** Dev mode logs refills and sends status reports without being at the point, unless told otherwise. */
+export function anywhereOn(s: DevSettings | null | undefined): boolean {
+  return s?.mode === 'dev' && (s.anywhere !== false || s.locationChecks === false);
+}
+
+/** Whether the wait between refills and the daily cap apply. */
+export function refillLimitsOn(s: DevSettings | null | undefined): boolean {
+  return s?.mode !== 'dev' || s.refillLimits === true;
 }
 
 /** Options a test server offers dev mode. */

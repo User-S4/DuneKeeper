@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { Reward } from '@app/shared';
 import { ApiError, api } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
+import { useDevSettings } from '../dev/settings';
 import { localized } from '../i18n';
 import { formatRelativeTime } from '../lib/format';
 import { areaMessage, useRuntime } from '../profile/RuntimeContext';
@@ -15,11 +16,20 @@ function costText(t: TFunction, r: Reward): string {
   return parts.join(' + ');
 }
 
+/** How far along someone is, e.g. "Bottles saved: 3 of 5". */
+function progressText(t: TFunction, r: Reward, have: { bottlesSaved: number; cleanCampsites: number }): string {
+  const parts: string[] = [];
+  if (r.cost.bottlesSaved) parts.push(t('rewards.progress', { what: t('refill.bottlesSaved'), have: Math.min(have.bottlesSaved, r.cost.bottlesSaved), need: r.cost.bottlesSaved }));
+  if (r.cost.cleanCampsites) parts.push(t('rewards.progress', { what: t('rewards.cleanCampsites'), have: Math.min(have.cleanCampsites, r.cost.cleanCampsites), need: r.cost.cleanCampsites }));
+  return parts.join(' · ');
+}
+
 export function RewardsPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { resolution } = useRuntime();
   const { summary, refreshSummary, pendingCount, notify } = useActivity();
+  const { mode } = useDevSettings();
   const [claiming, setClaiming] = useState<string | null>(null);
   const region = resolution?.region;
 
@@ -54,7 +64,7 @@ export function RewardsPage() {
   return (
     <div className="page">
       <h1>{t('rewards.title')}</h1>
-      {summary && !summary.rewardsAreReal && <p className="banner">{t('rewards.testOnly')}</p>}
+      {summary && !summary.rewardsAreReal && <p className="banner">{t(mode === 'dev' ? 'rewards.testDev' : 'rewards.testOnly')}</p>}
 
       <div className="stat-row">
         <div className="stat">
@@ -90,16 +100,20 @@ export function RewardsPage() {
           <h2>{t('rewards.available')}</h2>
           <ul className="list rewards-list">
             {claimables.map((r) => {
-              const affordable = !!balance && balance.bottlesSaved >= r.cost.bottlesSaved && balance.cleanCampsites >= r.cost.cleanCampsites;
+              // A once-only reward looks at the totals; the others are paid from what is left.
+              const have = r.once ? summary : balance;
+              const affordable = !!have && have.bottlesSaved >= r.cost.bottlesSaved && have.cleanCampsites >= r.cost.cleanCampsites;
+              const done = !!r.once && !!summary?.claims.some((c) => c.rewardId === r.id && c.test === !summary.rewardsAreReal);
               return (
                 <li key={r.id}>
                   <div>
                     <strong>{localized(r.title, lang)}</strong>
                     {r.description && <p className="muted small">{localized(r.description, lang)}</p>}
                     <p className="muted small">{costText(t, r)}</p>
+                    {have && !affordable && !done && <p className="muted small">{progressText(t, r, have)}</p>}
                   </div>
-                  <button className="btn small primary" disabled={!affordable || claiming !== null || !navigator.onLine} onClick={() => void claim(r.id)}>
-                    {t('rewards.claim')}
+                  <button className="btn small primary" disabled={!affordable || done || claiming !== null || !navigator.onLine} onClick={() => void claim(r.id)}>
+                    {t(done ? 'rewards.claimedOnce' : 'rewards.claim')}
                   </button>
                 </li>
               );

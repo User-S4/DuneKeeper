@@ -15,6 +15,8 @@ export type AppEnv = {
     dev: DevSettings | null;
     /** The request may use dev mode: it carries the password, or this server needs none. */
     devUnlocked: boolean;
+    /** Whose view of the points to use: a tester in dev mode, or a camper (production preview included). */
+    audience: 'campers' | 'testers';
     /** The profile this request is judged by: the server's, adjusted by dev mode. */
     profile: ProfileSettings;
   };
@@ -78,6 +80,7 @@ export function requestSettings(config: AppConfig, admin: AdminStore) {
     const dev = allowedDev(config, unlocked, decodeDevSettings(c.req.header(DEV_SETTINGS_HEADER)));
     c.set('devUnlocked', unlocked);
     c.set('dev', dev);
+    c.set('audience', devAllowed(server) && (dev ? dev.mode === 'dev' : unlocked) ? 'testers' : 'campers');
     c.set('profile', effectiveProfile(server, dev, admin.settings));
     await next();
   });

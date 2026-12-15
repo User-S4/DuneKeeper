@@ -8,6 +8,9 @@ import {
   AdminSettingsSchema,
   AreaInputSchema,
   PointImportSchema,
+  devAllowed,
+  effectiveProfile,
+  pointInArea,
   type AdminArea,
   type AdminPoint,
   type AdminState,
@@ -70,6 +73,18 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
     return parsed.data;
   }
 
+  /** Tables whose rows belong to an area. */
+  const AREA_TABLES = [schema.submissions, schema.refills, schema.checkins, schema.communityPois, schema.areaPoints, schema.poiReports, schema.claims] as const;
+
+  /** Temporary test areas exist only as ids on the data collected there. */
+  async function testAreas(): Promise<RegionView[]> {
+    const ids = new Set<string>();
+    for (const t of AREA_TABLES) {
+      for (const r of await db.selectDistinct({ id: t.regionId }).from(t).where(like(t.regionId, `${ADHOC_PREFIX}%`)).all()) ids.add(r.id);
+    }
+    return [...ids].sort().flatMap((id) => regions.view(id) ?? []);
+  }
+
   /* ---------------------------- overview --------------------------- */
 
   app.get('/state', async (c) => {
@@ -99,21 +114,12 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
 
     const areas: AdminArea[] = regions.managedAreas().map((a) => view(regions.view(a.pack.id)!, 'admin', a.active));
     for (const p of regions.builtInPacks()) areas.push(view(regions.view(p.id)!, 'built_in', true));
-    // Temporary test areas exist only as ids on the data collected there.
-    const tables = [schema.submissions, schema.refills, schema.checkins, schema.communityPois, schema.areaPoints] as const;
-    const testIds = new Set<string>();
-    for (const t of tables) {
-      for (const r of await db.selectDistinct({ id: t.regionId }).from(t).where(like(t.regionId, `${ADHOC_PREFIX}%`)).all()) testIds.add(r.id);
-    }
-    for (const id of [...testIds].sort()) {
-      const r = regions.view(id);
-      if (r) areas.push(view(r, 'test', regions.testAreasOn()));
-    }
+    for (const r of await testAreas()) areas.push(view(r, 'test', regions.testAreasOn()));
 
     const state: AdminState = {
       areas,
       settings: admin.settings,
-      defaults: { profile: admin.base, ...(pool?.defaults() ?? { primary: { provider: 'mock', model: 'mock-v1' }, backup: null }), scene: 'desert' },
+      defaults: { profile: devAllowed(admin.base) ? effectiveProfile(admin.base, { mode: 'preview' }) : admin.base, ...(pool?.defaults() ?? { primary: { provider: 'mock', model: 'mock-v1' }, backup: null }), scene: 'desert' },
       models: (pool?.options() ?? []).map((o) => ({ provider: o.id, models: o.models })),
       testAreasAvailable: admin.base.regionFallback === 'adhoc',
       testAreasOn: regions.testAreasOn(),
@@ -135,11 +141,18 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
   /* ----------------------------- areas ----------------------------- */
 
   async function saveArea(c: Context<AppEnv>, id: string) {
-    const { active, rewards, ...rest } = await body(c, AreaInputSchema);
+    const { active, rewards, includeTestAreas, ...rest } = await body(c, AreaInputSchema);
     const withIds: Reward[] = rewards.map((r) => ({ ...r, id: r.id ?? `r-${randomId(8)}` }));
     if (new Set(withIds.map((r) => r.id)).size !== withIds.length) throw new InputError('invalid_body', 'rewards: duplicate id');
     const before = regions.managedAreas().find((a) => a.pack.id === id);
     await admin.saveArea(id, active, { ...rest, rewards: withIds, retiredRewards: retire(before, withIds) });
+    if (includeTestAreas) {
+      // Bottles, campsites and claims are counted per area, so without this everyone there would start again at zero.
+      const boundary = regions.view(id)!.boundary;
+      const inside = (await testAreas()).filter((r) => pointInArea(r.center, boundary));
+      await atomic(db, inside.flatMap((r) => AREA_TABLES.map((t) => db.update(t).set({ regionId: id }).where(eq(t.regionId, r.id)))));
+      await admin.reload();
+    }
     return id;
   }
 
@@ -208,18 +221,19 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
     const region = regions.view(id);
     if (!region) return c.json({ error: 'region_not_found' }, 404);
     // Stations from a built-in area, or added by visitors, are listed with their codes too (read-only).
-    const own = new Set(regions.pointsOf(id).map((p) => p.id));
+    const mine = regions.pointsFor(id, 'staff');
+    const own = new Set(mine.map((p) => p.id));
     const others = (await regions.refillStations(id, db)).filter((st) => !own.has(st.id));
-    const visitors = await regions.communityPoints(id, db);
+    const visitors = await regions.communityPoints(id, db, 'staff');
     const builtIn: AdminPoint[] = (regions.getPack(id)?.pois ?? []).map((p) => ({ id: p.id, regionId: id, type: p.type, name: p.name, location: p.location, operator: p.operator, active: true, codes: codesOf(p.id) }));
     function codesOf(pointId: string): StationCode[] {
       const st = others.find((o) => o.id === pointId);
       return st ? [{ kind: 'qr', code: st.token, enabled: true }, { kind: 'number', code: st.shortCode, enabled: true }] : [];
     }
     return c.json({
-      points: regions.pointsOf(id),
+      points: mine,
       builtIn,
-      visitors: visitors.map((v): AdminPoint => ({ id: v.id, regionId: id, type: v.type as AdminPoint['type'], name: { en: v.name }, location: [v.lng, v.lat], active: !v.hidden, codes: codesOf(v.id) })),
+      visitors: visitors.map((v): AdminPoint => ({ id: v.id, regionId: id, type: v.type as AdminPoint['type'], name: { en: v.name }, location: [v.lng, v.lat], active: !v.hidden, tester: v.tester, codes: codesOf(v.id) })),
     });
   });
 
@@ -273,10 +287,19 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
     return c.json({ ok: true });
   });
 
+  /** Delete a point added in the app, e.g. a wrong or abandoned one. Codes printed for it stop working. */
+  app.delete('/areas/:id/visitor-points/:pid', async (c) => {
+    const pid = c.req.param('pid');
+    const res = await db.delete(schema.communityPois).where(eq(schema.communityPois.id, pid)).run();
+    if (!changes(res)) return c.json({ error: 'not_found' }, 404);
+    await db.delete(schema.poiReports).where(eq(schema.poiReports.poiId, pid)).run();
+    return c.json({ ok: true });
+  });
+
   /** Turn a point a visitor added into an official one. Codes already printed for it keep working. */
   app.post('/areas/:id/visitor-points/:pid/adopt', async (c) => {
     const { id: regionId, pid } = c.req.param();
-    const v = (await regions.communityPoints(regionId, db)).find((p) => p.id === pid);
+    const v = (await regions.communityPoints(regionId, db, 'staff')).find((p) => p.id === pid);
     if (!v) return c.json({ error: 'not_found' }, 404);
     const id = newPointId();
     const now = new Date().toISOString();
@@ -285,6 +308,9 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
     await atomic(db, [
       db.insert(schema.areaPoints).values({ ...row(id, regionId, input, codes), createdAt: now, updatedAt: now }),
       db.delete(schema.communityPois).where(eq(schema.communityPois.id, pid)),
+      // Earlier refills and status reports follow the point to its new id.
+      db.update(schema.refills).set({ poiId: id }).where(eq(schema.refills.poiId, pid)),
+      db.update(schema.poiReports).set({ poiId: id }).where(eq(schema.poiReports.poiId, pid)),
     ]);
     await admin.reload();
     return c.json({ id }, 201);

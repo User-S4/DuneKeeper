@@ -24,7 +24,7 @@ const FRESH_MS = 10_000;
 const SETTINGS_KEY = 'settings';
 
 /** What an area row's `data` holds. */
-export const StoredAreaSchema = AreaInputSchema.omit({ active: true, rewards: true }).extend({
+export const StoredAreaSchema = AreaInputSchema.omit({ active: true, rewards: true, includeTestAreas: true }).extend({
   rewards: z.array(RewardSchema),
   retiredRewards: z.array(RewardSchema).default([]),
 });

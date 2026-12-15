@@ -137,6 +137,8 @@ describe('dev mode password', () => {
 
 describe('points placed anywhere in dev mode', () => {
   const dev = { [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev' }) };
+  /** What production preview sends: same phone, no dev mode password. */
+  const camper = { [DEV_TOKEN_HEADER]: '', [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'preview' }) };
   const here = 'adhoc~20.00~10.00';
   const far: [number, number] = [12.5, 22.5];
 
@@ -147,18 +149,43 @@ describe('points placed anywhere in dev mode', () => {
     expect(plain.status).toBe(422); // campers still add points only inside their area
     const { id } = await json(await post(t, `/api/regions/${here}/pois`, body, undefined, dev));
 
-    const ids = async (area: string) => (await json(await get(t, `/api/regions/${area}/pois`))).pois.map((p: { id: string }) => p.id);
-    expect(await ids(here)).toEqual([id]);
+    const ids = async (area: string, headers: Record<string, string>) => (await json(await get(t, `/api/regions/${area}/pois`, undefined, headers))).pois.map((p: { id: string }) => p.id);
     const there = (await json(await get(t, `/api/regions/resolve?lat=${far[1] + 0.05}&lng=${far[0]}`))).region.id;
-    expect(await ids(there)).toEqual([id]);
-    expect(await ids('adhoc~40.00~40.00')).toEqual([]);
+    // Testers see it everywhere; campers (production preview) never do.
+    for (const area of [here, there, 'adhoc~40.00~40.00']) expect(await ids(area, dev)).toEqual([id]);
+    for (const area of [here, there]) expect(await ids(area, camper)).toEqual([]);
+  });
 
-    // A refill and a status report work from the area around it.
+  it('keeps testers\' stations and status reports away from campers', async () => {
+    const t = makeTestApp('field');
+    const at: [number, number] = [10, 20];
     const now = new Date().toISOString();
-    const refill = await json(await post(t, `/api/regions/${there}/refills`, { clientId: crypto.randomUUID(), qrToken: id, scannedAt: now, location: far, accuracy: 5 }));
-    expect(refill.accepted).toBe(true);
-    await post(t, `/api/regions/${there}/reports`, { clientId: crypto.randomUUID(), poiId: id, water: 'low', reportedAt: now, location: far });
-    expect((await json(await get(t, `/api/regions/${here}/pois`))).pois[0].latestReport.water).toBe('low');
+    const { id } = await json(await post(t, `/api/regions/${here}/pois`, { clientId: crypto.randomUUID(), type: 'refill_station', name: 'Test tap', location: at, createdAt: now }, undefined, dev));
+    const refill = async (headers: Record<string, string>) => json(await post(t, `/api/regions/${here}/refills`, { clientId: crypto.randomUUID(), qrToken: id, scannedAt: now, location: at, accuracy: 5 }, undefined, headers));
+    expect((await refill(camper)).reason).toBe('unknown_station');
+    expect((await refill(dev)).accepted).toBe(true);
+
+    // A status sent from dev mode about an official point stays with testers too.
+    const demo = '/api/regions/demo-dunes';
+    const report = (water: string, headers: Record<string, string>) => post(t, `${demo}/reports`, { clientId: crypto.randomUUID(), poiId: 'refill-a', water, reportedAt: now, location: [-4.021, 31.148] }, undefined, headers);
+    const water = async (headers: Record<string, string>) => (await json(await get(t, `${demo}/pois`, undefined, headers))).pois.find((p: { id: string }) => p.id === 'refill-a').latestReport?.water;
+    expect((await report('empty', dev)).status).toBe(201);
+    expect([await water(camper), await water(dev)]).toEqual([undefined, 'empty']);
+    expect((await report('low', camper)).status).toBe(201);
+    expect(await water(camper)).toBe('low');
+  });
+
+  it('logs refills from anywhere and without limits in dev mode, unless switched on', async () => {
+    const t = makeTestApp('field');
+    const now = new Date().toISOString();
+    const refill = async (location: [number, number] | undefined, headers: Record<string, string>, area = 'demo-dunes') => json(await post(t, `/api/regions/${area}/refills`, { clientId: crypto.randomUUID(), qrToken: 'demo-refill-a', scannedAt: now, location, accuracy: 5 }, undefined, headers));
+    for (let i = 0; i < 10; i++) expect((await refill([50, 50], dev)).accepted).toBe(true);
+    expect((await refill(undefined, dev)).accepted).toBe(true);
+    expect((await refill([50, 50], camper)).reason).toBe('outside_station_geofence');
+
+    const strict = { [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev', anywhere: false, refillLimits: true }) };
+    expect((await refill([50, 50], strict)).reason).toBe('outside_station_geofence');
+    expect((await refill([-4.021, 31.148], strict)).reason).toBe('cooldown');
   });
 
   it('gives dev mode a test area even where the dashboard switched them off', async () => {

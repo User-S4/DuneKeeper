@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, like, or } from 'drizzle-orm';
 import type { PoiStatusReport, PoiView } from '@app/shared';
 import { schema, type Db } from '../db';
-import type { RegionRegistry } from './registry';
+import type { Audience, RegionRegistry } from './registry';
 
 /** Reports older than this are not shown as the current status. */
 export const REPORT_FRESH_HOURS = 12;
@@ -9,11 +9,11 @@ export const REPORT_FRESH_HOURS = 12;
 const STATUS_FIELDS = ['water', 'temperature', 'queue', 'binFill'] as const;
 
 /**
- * Pack and dashboard points plus visible community points, each with a merged current status: for every
+ * Pack and dashboard points plus visible community points (for this audience), each with a merged current status: for every
  * field the newest fresh report that mentions it wins, so a "queue only" report does not
  * wipe out an earlier water-level report.
  */
-export async function listPois(db: Db, regions: RegionRegistry, regionId: string): Promise<PoiView[]> {
+export async function listPois(db: Db, regions: RegionRegistry, regionId: string, audience: Audience): Promise<PoiView[]> {
   const pack = regions.getPack(regionId);
   const packPois: PoiView[] = (pack?.pois ?? []).map((p) => ({
     id: p.id,
@@ -27,10 +27,10 @@ export async function listPois(db: Db, regions: RegionRegistry, regionId: string
     ...(pack?.kind === 'demo' && p.qrToken ? { demoQrToken: p.qrToken } : {}),
   }));
   const adminPois: PoiView[] = regions
-    .pointsOf(regionId)
+    .pointsFor(regionId, audience)
     .filter((p) => p.active)
     .map((p) => ({ id: p.id, type: p.type, name: p.name, location: p.location, operator: p.operator, source: 'pack' }));
-  const community: PoiView[] = (await regions.communityPoints(regionId, db))
+  const community: PoiView[] = (await regions.communityPoints(regionId, db, audience))
     .filter((c) => !c.hidden)
     .map((c) => ({ id: c.id, type: c.type as PoiView['type'], name: { en: c.name }, location: [c.lng, c.lat], source: 'community' }));
 
@@ -38,8 +38,14 @@ export async function listPois(db: Db, regions: RegionRegistry, regionId: string
   const reports = await db
     .select()
     .from(schema.poiReports)
-    // Points added from the app (unique "c-" ids) can show in several areas; their status follows them.
-    .where(and(or(eq(schema.poiReports.regionId, regionId), like(schema.poiReports.poiId, 'c-%')), gte(schema.poiReports.reportedAt, since)))
+    // A point can show in several areas and its status follows it. Only ids from region files repeat between areas.
+    .where(
+      and(
+        or(eq(schema.poiReports.regionId, regionId), like(schema.poiReports.poiId, 'c-%'), like(schema.poiReports.poiId, 'p-%')),
+        gte(schema.poiReports.reportedAt, since),
+        audience === 'campers' ? eq(schema.poiReports.tester, false) : undefined,
+      ),
+    )
     .orderBy(desc(schema.poiReports.reportedAt))
     .all();
 

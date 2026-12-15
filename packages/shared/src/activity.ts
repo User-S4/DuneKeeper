@@ -196,7 +196,8 @@ export interface MySummary {
   claims: RewardClaim[];
   checkin: { clientId: string; location: [number, number]; checkedInAt: string } | null;
   submissions: SubmissionSummary[];
-  refills: Array<{ clientId: string; poiId: string; scannedAt: string }>;
+  /** `name` is null once the station has been deleted. */
+  refills: Array<{ clientId: string; poiId: string; name?: LocalizedText | null; scannedAt: string }>;
   rewardsAreReal: boolean;
 }
 
