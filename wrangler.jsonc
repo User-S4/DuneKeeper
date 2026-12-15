@@ -1,5 +1,5 @@
 // Cloudflare Worker: serves the web app (static assets) and the API (/api/*) from one address.
-// Deployed by Cloudflare Workers Builds from GitHub; see docs/deploy-cloudflare.md.
+// Deployed by Cloudflare Workers Builds from GitHub.
 // Secrets (GEMINI_API_KEY, ANTHROPIC_API_KEY, STAFF_TOKEN, DEV_TOKEN) are set in the dashboard, never here.
 // The custom domain is attached in the dashboard too, so it stays out of this public file.
 {

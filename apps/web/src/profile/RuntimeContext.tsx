@@ -34,7 +34,7 @@ const STALE_MS = 60_000;
 const POSITION_WAIT_MS = 6_000;
 
 /** The message for a place without an area. */
-export const areaMessage = (r: RegionResolution | null) => (r?.match === 'unknown' ? 'status.notSaved' : 'status.outsideArea');
+export const areaMessage = (r: RegionResolution | null) => (!r ? 'status.locating' : r.match === 'unknown' ? 'status.notSaved' : 'status.outsideArea');
 
 /** Counts up when there is signal again, or when the app is reopened after a while: time to refresh what is shown. */
 function useRefreshTick(): number {

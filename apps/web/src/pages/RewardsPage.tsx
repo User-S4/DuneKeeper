@@ -42,8 +42,10 @@ export function RewardsPage() {
     );
   }
 
-  const badges = region.rewards.filter((r) => r.kind === 'badge');
-  const claimables = region.rewards.filter((r) => r.kind !== 'badge');
+  // A temporary test area has only a badge for testers, which campers never get.
+  const rewards = region.kind === 'adhoc' && mode !== 'dev' ? [] : region.rewards;
+  const badges = rewards.filter((r) => r.kind === 'badge');
+  const claimables = rewards.filter((r) => r.kind !== 'badge');
   const earned = new Set(summary?.badges.map((b) => b.rewardId));
   const balance = summary?.balance;
 

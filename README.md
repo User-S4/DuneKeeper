@@ -26,15 +26,17 @@ Instead of cleaning up after campers have gone, DuneKeeper works at the two mome
 
 ### Refill instead of buy
 
-- A map of water refill points, bins, recycling bins and litter drop-off points.
-- Live reports from other campers: whether a refill point has water, or whether a bin is full.
-- Each refill point has a printed QR code. Scanning it logs one bottle saved.
+- A map of water refill stations, bins, recycling bins and litter drop-off points, with the nearest station one tap away.
+- Live reports from other campers: whether a station has water, or whether a bin is full.
+- Each station has a printed QR code and a short number. Scanning the code or typing the number logs one bottle saved. Campers must be at the station, with a wait between refills and a daily limit.
 
 ### Leave it clean
 
 Campers check in when they arrive. Before leaving, they turn once on the spot with their phone, in a full circle, following an arrow, a speed gauge and a tilt guide on screen. The app keeps the sharpest photo at every 30°, giving 12 photos of the ground all around the campsite.
 
-The scan is checked in two stages:
+Anyone who appears in the photos is blurred on the phone, before the photos are sent.
+
+The scan is then checked in two stages:
 
 1. **Simple rules first:** the scan was taken at the check-in point, after a minimum stay, covering the full circle with new photos. If a key rule fails, the scan is rejected without an AI check.
 2. **An AI vision model** then looks at each photo for litter: bottles, bags, food packaging, cans, glass, cigarette ends and more.
@@ -50,11 +52,20 @@ Each scan ends with one result:
 
 ### Get rewarded
 
-Refills and verified clean campsites earn badges and prize-draw entries. Where local partners take part, they can also be exchanged for vouchers.
+Refills and verified clean campsites unlock rewards at set targets, such as 5 bottles saved or 1 clean campsite:
+
+- **Badges** are given automatically.
+- **Vouchers, gifts and prize-draw entries** are claimed in the app. The camper gets a code, and staff check it and mark it as used.
 
 ### For organisers
 
-A staff dashboard shows bottles saved, campsites verified and a heat map of litter hotspots. Staff use it to review unclear scans, redeem reward codes and print QR codes for refill points. They also manage where the app works, the refill stations and bins, the rewards and the app's settings from there, with no new deployment.
+Everything is run from a staff dashboard in the browser, and changes reach every phone without releasing a new version of the app:
+
+- **See what is happening:** bottles saved, campsites verified, the state of each station and bin, and a heat map of where litter builds up.
+- **Decide unclear scans** by looking at the photos and the AI's answer.
+- **Choose where the app works** by drawing areas on the map.
+- **Manage stations and bins**, and print their QR codes.
+- **Set the rewards**, what unlocks them, and how long campers must stay before scanning.
 
 ## What makes it different
 
@@ -62,12 +73,21 @@ A staff dashboard shows bottles saved, campsites verified and a heat map of litt
 - **Hard to cheat.** Live camera only, location checked against the check-in point, a minimum stay, a full circle and duplicate-photo checks.
 - **Every scan has the same shape**, so results are fair and comparable.
 - **Plastic is tackled at both ends:** refills cut what comes in, and the scan cuts what is left behind.
-- **Made for the desert:** works without mobile signal, in Arabic and English, on any phone, with no app-store download.
+- **Made for the desert:** after being opened once with signal, it works without any, including the map, check-in and the full scan. Everything is sent when signal returns. It is in Arabic and English, and runs in the phone's browser with no app-store download.
 
 ## Privacy
 
-Scan photos are deleted as soon as a decision is made. Photos sent for staff review are kept only until staff decide, for a limited time at most. Location is used only for refills, check-ins and scans.
+- **No accounts.** The app never asks for a name, email or phone number. Each phone gets a random ID.
+- **People are blurred on the phone** before any photo is sent. The detection can miss someone, so campers are asked to scan with nobody in view.
+- **Photos don't stay.** They are sent to an AI provider to be checked, and deleted from our server once there is a decision. Photos waiting for staff are kept for 7 days at most.
+- **Location** is used to show what is nearby, and is saved with refills, check-ins, scans and status reports.
 
 ## Project status
 
-All the features above are built and covered by automated tests, and a simulation mode runs the whole flow on a computer. Field testing on real phones and connecting a real AI vision model are the next steps.
+All the features above are built and covered by automated tests. A test version runs online with a real AI model and a second one as backup, and the first tests on phones have been done.
+
+Still to do before a public launch:
+
+- **Test at real campsites**, in strong sun and weak signal, on several iPhone and Android models.
+- **Measure the AI on real desert photos.** Very small items, such as bottle caps and cigarette ends, are often missed from more than about 3 metres away.
+- **Agree on refill stations and rewards** with local partners.

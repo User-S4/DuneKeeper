@@ -14,7 +14,7 @@ import { useOutbox } from '../sync/useOutbox';
 export function RefillPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { config, pois, fix } = useRuntime();
+  const { config, pois, fix, resolution } = useRuntime();
   const { summary } = useActivity();
   const logRefill = useLogRefill();
   const items = useOutbox();
@@ -37,6 +37,16 @@ export function RefillPage() {
     },
     [logRefill],
   );
+
+  // Refills belong to an area, so there is nothing to log outside all of them.
+  if (resolution && !resolution.region) {
+    return (
+      <div className="page">
+        <h1>{t('refill.title')}</h1>
+        <p className="muted">{t(areaMessage(resolution))}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="page">
@@ -159,7 +169,7 @@ export function RefillLanding() {
   return (
     <div className="page">
       <h1>{t('refill.title')}</h1>
-      <p className="muted">{t(fix && resolution && !resolution.region ? areaMessage(resolution) : 'status.locating')}</p>
+      <p className="muted">{t(fix ? areaMessage(resolution) : 'status.locating')}</p>
     </div>
   );
 }

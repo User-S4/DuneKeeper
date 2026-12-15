@@ -47,7 +47,8 @@ export function MapPage() {
   else if (config && !fix) banner = t(navigator.onLine ? 'status.locating' : 'status.locatingOffline');
   else if (fix?.old) banner = t('status.lastPosition', { time: formatRelativeTime(new Date(fix.timestamp).toISOString(), i18n.language) });
   else if (resolution && !resolution.region) banner = t(areaMessage(resolution));
-  else if (resolution?.match === 'adhoc') banner = t('region.adhoc');
+  // For testers only: production preview looks the way it will for campers.
+  else if (resolution?.match === 'adhoc' && anywhere) banner = t('region.adhoc');
 
   const canAdd = !!config?.profile.allowCommunityPoiCreation && (anywhere || !!(fix && regionId));
   const startAdding = () => {

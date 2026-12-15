@@ -162,7 +162,7 @@ export const AdminSettingsSchema = z.object({
   visitorsAddPoints: z.boolean().optional(),
   /** Rewards can be redeemed for real (otherwise they are marked as tests). */
   rewardsAreReal: z.boolean().optional(),
-  /** Test servers only: outside every service area, work in a temporary test area instead of turning people away. */
+  /** Test servers only: outside every service area, production preview works in a temporary test area too (dev mode always does). */
   testAreas: z.boolean().optional(),
   /** A message shown at the top of the app. */
   announcement: NameSchema(200).optional(),

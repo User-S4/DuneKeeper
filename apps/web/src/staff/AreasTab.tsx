@@ -37,7 +37,6 @@ export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: Sect
         area={editing === 'new' || editing.source === 'test' ? null : editing}
         start={editing !== 'new' && editing.source === 'test' ? editing : null}
         tests={tests}
-        keepsTestAreas={state.settings.testAreas === true || !state.testAreasOn || onCount > 0}
         others={own}
         me={me}
         onClose={close}
@@ -58,6 +57,7 @@ export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: Sect
         </button>
       </div>
       <p className="muted">{t(state.testAreasOn ? 'admin.areas.introTest' : onCount ? 'admin.areas.intro' : 'admin.areas.introNone')}</p>
+      {state.testAreasAvailable && !state.testAreasOn && <p className="muted">{t('admin.areas.introDev')}</p>}
       <ErrorNote error={error} />
       {own.length > 0 && (
         <>
@@ -116,7 +116,7 @@ export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: Sect
 /** How far a test area reaches, and so the size suggested when it is given a name. */
 const TEST_AREA_RADIUS_M = 30_000;
 
-function AreaEditor({ area, start, tests, keepsTestAreas, others, me, onClose, onSaved }: { area: AdminArea | null; /** A test area to start from. */ start: AdminArea | null; tests: AdminArea[]; keepsTestAreas: boolean; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
+function AreaEditor({ area, start, tests, others, me, onClose, onSaved }: { area: AdminArea | null; /** A test area to start from. */ start: AdminArea | null; tests: AdminArea[]; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
   const { t } = useTranslation();
   const [name, setName] = useState(nameDraft(area?.name));
   const [active, setActive] = useState(area?.active ?? true);
@@ -165,7 +165,6 @@ function AreaEditor({ area, start, tests, keepsTestAreas, others, me, onClose, o
         <h2>{area ? t('admin.areas.edit') : t('admin.areas.add')}</h2>
         <NameFields value={name} onChange={setName} />
         <Toggle label={t('admin.areas.active')} hint={t('admin.areas.activeHint')} checked={active} onChange={setActive} />
-        {!keepsTestAreas && active && <p className="banner rounded">{t('admin.areas.firstNote')}</p>}
         {testsInside.length > 0 && <Toggle label={t('admin.areas.include')} hint={t('admin.areas.includeHint', { list: testsInside.map((a) => testAreaName(t, a)).join(' · ') })} checked={include} onChange={setInclude} />}
 
         <h3>{t('admin.areas.where')}</h3>

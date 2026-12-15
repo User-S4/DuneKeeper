@@ -22,6 +22,7 @@ regions.private/
 
 # private documents (pitch material that names the real region)
 private-docs/
+docs/
 
 # local leak deny-list (lists the words that must not appear in the repo)
 .leakwords.local

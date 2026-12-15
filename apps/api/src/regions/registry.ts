@@ -139,12 +139,11 @@ export class RegionRegistry {
   }
 
   /**
-   * Whether people outside every area get a temporary test area. Only on servers whose profile has
-   * them; by default they stop as soon as the first service area is switched on.
+   * Whether campers (and production preview) get a temporary test area outside every service area.
+   * Off unless a test server's dashboard switches it on; dev mode always gets one there.
    */
   testAreasOn(): boolean {
-    if (this.profile.regionFallback !== 'adhoc') return false;
-    return this.testAreas ?? ![...this.managed.values()].some((a) => a.active);
+    return this.profile.regionFallback === 'adhoc' && this.testAreas === true;
   }
 
   /**

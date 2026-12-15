@@ -1,24 +1,29 @@
 # DuneKeeper: technical guide
 
-Setup, architecture, configuration and testing for DuneKeeper. For what the app does and the problem it solves, see [README.md](README.md). To run, view and test the app yourself (screens, routes, profiles), see [docs/dev-guide.md](docs/dev-guide.md). To deploy on Cloudflare, see [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md).
+How DuneKeeper is built, configured, tested and deployed. For what the app does and why, see [README.md](README.md).
 
-DuneKeeper is an offline-first progressive web app (PWA) with a Hono API. Deployed, it runs as one Cloudflare Worker with a D1 database; locally, the same API runs on Node with SQLite:
+## Overview
 
-- **Refill instead of buy:** map of refill points and bins (MapLibre), refills logged by scanning station QR codes, with a geofence, a cooldown and a daily cap.
-- **Leave it clean:** a guided 360° camera scan, checked by a rule-based verification pipeline and then a vision model.
-- **Get rewarded:** badges, prize-draw entries and partner vouchers from a per-region rewards catalogue.
+DuneKeeper is an offline-first progressive web app (PWA) with a small API. Deployed, both run as one Cloudflare Worker with a D1 database. Locally, the same API code runs on Node with SQLite.
+
+| Part | Built with |
+|---|---|
+| Web app | React, Vite, a Workbox service worker, MapLibre with OpenFreeMap maps, i18next (Arabic and English) |
+| On the phone | MediaPipe person detection for blurring, jsQR for scanning codes, the browser's camera, GPS and motion sensors |
+| API | Hono, Zod, Drizzle |
+| AI vision | Google Gemini, Anthropic Claude or OpenAI, with an optional second provider as backup |
 
 ## Repository layout
 
 ```
-apps/web         React + Vite PWA
-apps/api         API (Hono): worker.ts for Cloudflare (D1), index.ts for local Node (SQLite)
+apps/web             Web app (PWA), including the staff dashboard
+apps/api             API: worker.ts for Cloudflare (D1), index.ts for local Node (SQLite)
 apps/api/migrations  D1 schema, kept in step with src/db/schema.ts by a test
-packages/shared  Types, schemas, profiles, geo helpers
-packages/vlm     Vision providers: mock, anthropic, openai, gemini
-regions/         Public region packs (synthetic demo data only)
-regions.private/ Real deployment packs (gitignored, never committed)
-scripts/         Tooling
+packages/shared      Types, schemas, server profiles, dev settings, scan engine, geo helpers
+packages/vlm         AI instructions and providers: mock, anthropic, openai, gemini
+regions/             Built-in areas: synthetic demo data only
+regions.private/     Area files with real data, for local use (gitignored)
+scripts/             Phone tunnel and the private-word check
 ```
 
 ## Getting started
@@ -31,79 +36,109 @@ cp .env.example .env
 npm run dev
 ```
 
-The web app runs at http://localhost:5173 and proxies `/api` to the API on port 8787.
+Open http://localhost:5173. The web app passes `/api` calls to the API on port 8787. The default `sim` profile needs no keys: location and camera are simulated, and the mock AI plays back a chosen scene.
 
-## Profiles
+To try it on a phone, set `APP_PROFILE=field`, an AI provider with its key, `STAFF_TOKEN` and `DEV_TOKEN` in `.env`. Then run `npm run dev`, and `npm run tunnel` in a second terminal: it prints an HTTPS link and a QR code, because phones allow the camera and GPS only on HTTPS pages. Add a service area in `/staff` first, or use dev mode.
 
-Set `APP_PROFILE` in `.env`.
+## Profiles and modes
 
-| Profile      | Location / camera     | Regions                             | Vision        | Notes                                                    |
-| ------------ | --------------------- | ----------------------------------- | ------------- | -------------------------------------------------------- |
-| `sim`        | Simulated             | Demo packs, always falls back to demo | Mock allowed  | Tap the map to move the simulated device. Debug panel on. |
-| `field`      | Real device           | Any pack by GPS, ad-hoc area elsewhere | Mock allowed  | Testers can add points anywhere in dev mode; only testers and staff see them. Rewards earned in dev mode are test-only. The app opens as production preview; dev mode needs `DEV_TOKEN`. |
-| `production` | Real device           | Live packs only, by GPS             | Real provider | No debug tools, stricter verification.                   |
+`APP_PROFILE` sets what kind of server it is:
 
-## Region packs
+| Profile | For | Location and camera | Where it works | AI |
+|---|---|---|---|---|
+| `sim` | Developing on a computer | Simulated | Demo area | Mock allowed |
+| `field` | Testing on phones | Real | Service areas; dev mode works everywhere | Mock allowed |
+| `production` | Campers | Real | Service areas only | Real model required |
 
-A region pack is a folder with a `region.json` (see `packages/shared/src/region.ts` for the schema): a boundary polygon, points of interest, local rules and the rewards catalogue. The API picks the pack whose boundary contains the device's position.
+On `sim` and `field`, the app opens in **production preview**, which follows the same rules campers get. **Dev mode** adds adjustable settings and test tools. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. A `production` server has neither.
 
-- `regions/` holds only synthetic demo packs.
-- Packs with real deployment data go in `regions.private/<id>/region.json`. That folder is gitignored, and the API refuses to load a pack marked `"private": true` from any other folder.
+Points added and status reports sent in dev mode are shown only to testers and staff. Rewards earned in dev mode are always tests.
 
-## Vision providers
+## Configuration
 
-Set `VLM_PROVIDER` to `mock`, `anthropic`, `openai` or `gemini`, plus the matching API key. `VLM_MODEL` is required for `openai` and `gemini`. The mock provider is deterministic, and in the `sim` profile it plays back scenario hints (clean, light litter, heavy litter, not a campsite, unusable).
+Settings come from `.env` locally. On Cloudflare, they come from `wrangler.jsonc`, with passwords and keys as secrets.
 
-## How campsite verification works
+| Variable | Meaning |
+|---|---|
+| `APP_PROFILE` | `sim`, `field` or `production` |
+| `VLM_PROVIDER` | Main AI provider: `mock`, `gemini`, `anthropic` or `openai` |
+| `VLM_MODEL` | Model for the main provider |
+| `VLM_MODEL_GEMINI`, `VLM_MODEL_ANTHROPIC`, `VLM_MODEL_OPENAI` | Model per provider. Gemini and OpenAI need one; Anthropic has a default |
+| `VLM_FALLBACK_PROVIDER` | Optional backup provider |
+| `VLM_EFFORT` | Optional, Anthropic only: how hard the model thinks, `low` to `max` |
+| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Keys for the providers in use |
+| `STAFF_TOKEN` | Staff dashboard password, 12 or more characters |
+| `DEV_TOKEN` | Dev mode password, 12 or more characters |
+| `CORS_ORIGINS` | Optional: other sites allowed to call the API |
+| `PORT`, `DB_PATH`, `REGION_DIRS`, `PUBLIC_HOSTS` | Local runs only |
 
-1. **Arrival check-in:** the camper checks in where they set up camp.
-2. **Departure scan:** one guided 360° turn with the phone upright and tilted down, so each photo shows the ground and the horizon. An arrow, a speed gauge and a tilt guide keep every scan the same shape; turning too fast, tilting too far or stopping asks the camper to start again. The app keeps the sharpest frame at every 30° (12 downsized JPEGs, up to 1600 px), stamped with time, turn angle, tilt, heading and GPS. Camper scans never accept gallery photos or files. Phones without a gyroscope are guided by the compass; with neither, the app captures on a timer and the case goes to staff review. Details: [docs/guided-scan.md](docs/guided-scan.md).
-3. **Offline queue:** scans, refills, check-ins and status reports are stored on the device and sent in order once there is signal. A scan is sent as its details first, then one photo per request, so a weak signal only ever resends one photo and an interrupted upload resumes where it stopped.
-4. **Rules first:** deterministic checks run before any model call:
-   - enough frames, timestamps consistent, sync delay within limit
-   - check-in present, minimum stay since check-in
-   - frames inside the region and near the check-in point
-   - compass sweep wide enough
-   - frame size sane, no duplicate or re-used frames, daily limit not exceeded
+Most of what changes day to day is not here but in the staff dashboard: AI models and instructions, minimum stay, scans per day, rewards and areas. It is stored in the database and reaches every server instance within 10 seconds. The strongest setting wins: a tester's dev settings, then the dashboard, then the server profile.
 
-   The hard rules run on the scan's details before any photo is uploaded; a failure rejects the scan without uploading photos or calling the model. Rules that need the image bytes (size, duplicates, re-use) run once the photos are in.
-5. **Vision model:** each photo is analysed as soon as it arrives: is it a campsite, image quality, and litter by category. The answer is validated against a schema. If the main provider fails, the backup provider (`VLM_FALLBACK_PROVIDER`) gets that photo; if both are down, a once-a-minute sweep retries it, and after 3 tries the scan goes to staff review.
-6. **Aggregation:** once the last photo is analysed, litter is estimated as the highest count per category in any single frame (frames overlap, so counts are not summed). The result is one of:
-   - **Verified** (safe for camels)
-   - **Needs cleanup** (almost / not safe)
-   - **Needs review:** frames are ambiguous or a soft rule failed
-   - **Rejected**
-7. **Privacy:** frames are deleted once a decision is made. Frames for review cases are kept until staff decide or the profile's retention window runs out.
+## Areas, stations and rewards
 
-## Testing with real data
+A **service area** is a boundary with its own refill and scan limits and its own rewards. The server finds the phone's area from its position; where areas overlap, the smallest one counts. Progress (bottles, campsites and claims) is counted per area.
 
-The `sim` profile never shows a real photo to a real model. To test on real data, connect a vision provider (above) and use one of:
+- **Dashboard areas** are drawn on the map in `/staff` and stored in the database. Use these for real places: they never reach the repository.
+- **Temporary test areas** appear on a `field` server when someone uses dev mode outside every area. Production preview doesn't use them unless the dashboard allows it. The dashboard can turn them into a named area.
+- **Area files** (`region.json`, schema in `packages/shared/src/region.ts`) are built in. `regions/` holds only the demo area. Files in `regions.private/` load only on a local server, because the Cloudflare build never sees gitignored files. The API refuses a file marked `"private": true` from any other folder.
 
-- **Photo test** (staff dashboard → Photo test): drop in photos or a short video and see the verdict, photo by photo.
-- **Batch evaluation** (`npm run eval`): score a model on a folder of labelled photos and get a report of its mistakes.
-- **Field test** (`npm run serve` + `npm run tunnel`): the full flow on a phone at a real site, over an HTTPS link.
+**Stations** accept a printed QR code (`/r/<code>`, which any phone camera can open), a short number, and any other code staff add. A refill counts only near the station, after a wait and within a daily limit.
 
-Details are in [docs/testing-with-real-data.md](docs/testing-with-real-data.md).
+**Rewards** unlock at a number of bottles, clean campsites, or both. Badges are automatic. Vouchers, gifts and prize-draw entries give a code, either once per phone or every time the target is reached again.
 
-## Staff dashboard
+## How a campsite scan is checked
 
-Open `/staff`. In production set `STAFF_TOKEN` (12+ characters); without it the dashboard is disabled. In `sim`/`field` it is open when no token is set. It shows:
+1. **Check-in:** the camper checks in where they set up camp. The scan stays locked until the minimum stay is over.
+2. **Guided scan:** one 360° turn, keeping the sharpest photo at every 30° (12 JPEGs, up to 1600 px), each with its time, turn angle, tilt, compass heading and GPS position. Only the live camera is accepted. Phones without motion angles use the compass; with neither, photos are taken on a timer and the scan goes to staff if it looks clean.
+3. **Blur:** people are found and blurred on the phone. If the detector can't load, the scan waits and is never sent unblurred.
+4. **Rules before upload:** the server checks the scan's details first: photo count, timing, check-in and minimum stay, position, full turn and daily limit. A failed key rule rejects the scan before any photo is sent. Softer ones, such as tilt or a disagreeing compass, send it to staff.
+5. **Photos:** sent one at a time, so a weak signal only ever repeats one photo. Size, duplicates and photos reused from earlier scans are checked once they arrive.
+6. **AI:** each photo is analysed as it arrives: is it a campsite, is it clear, and what litter is visible. Answers must match a fixed schema. If the main provider fails, the backup gets that photo. If both fail, it is retried every minute, up to 3 tries.
+7. **Decision:** photos overlap, so the count for each type of litter is the highest in any single photo, not the sum.
 
-- totals, daily charts and a litter hotspot heatmap
-- the review queue, with frames and model output
-- the photo test, for running real photos through the vision model
-- reward code redemption for partners
-- printable station QR codes
-- moderation of tester-added points
+| Result | When |
+|---|---|
+| Rejected | A key rule failed, or most photos don't show a campsite |
+| Needs cleanup | Any litter: 1–2 items is "almost safe", 3 or more "not safe" |
+| Needs review | No litter found, but the photos are unclear or a softer rule failed |
+| Verified | No litter found and everything else passed |
 
-Station QR codes encode `/r/<token>`, so any phone camera opens the app straight to logging the refill.
+The code is in `apps/api/src/verification/`.
+
+## Working offline
+
+With signal, the phone saves the app, every service area and its stations, the map nearby and around the three nearest areas, and the files for blurring people. The app then says it is ready to work without signal.
+
+Offline, it works out its area by itself. Check-ins, refills, scans, status reports and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Claiming a reward needs signal.
+
+The code is in `apps/web/src/lib/offline.ts`, `map/offlineMap.ts` and `sync/outbox.ts`.
+
+## Privacy and security
+
+- **Photos:** people are blurred before upload. Photos go to the configured AI provider, so check its data terms before a public launch, especially on a free plan. They are deleted from the database after the decision; photos waiting for staff are kept for 7 days at most, 72 hours by default on a test server.
+- **Identity:** no accounts. Each phone has a random ID, and dev mode uses a separate one.
+- **Map:** tiles come from OpenFreeMap, so it sees which parts of the map a phone loads.
+- **Passwords:** the staff and dev passwords are checked on the server and kept on the device after sign-in. Anyone with `STAFF_TOKEN` can change the whole app, so make it long and random.
+- **Secrets and real places** stay out of the repository: `.env`, `regions.private/`, `private-docs/`, `docs/`, `eval-data/` and `data/` are gitignored, and `npm run check:leaks` looks for private words.
+
+## Known limits
+
+- **Small litter:** bottle caps, cigarette ends and paper scraps are unreliable beyond about 3 m. So far this has been measured mainly on computer-drawn sand, not on real desert photos.
+- **Blur:** person detection can miss people, especially far away or partly hidden.
+- **Cheating:** a web app can't prove that a phone's GPS or camera is genuine, and clearing the browser's data gives a phone a new ID. "Once per person" really means once per phone. Keep this in mind for valuable rewards.
+- **Moving between browsers:** a camper's progress stays with the browser or installed app they used.
 
 ## Checks
+
+Run all of these before committing:
 
 ```bash
 npm run typecheck
 npm test
 npm run check:leaks
+npm run build
 ```
 
-`check:leaks` scans project files for terms listed in a local, gitignored `.leakwords.local` file (one term per line).
+`check:leaks` looks for the terms in a gitignored `.leakwords.local` file, one per line.
+
+To score an AI model on labelled photos, use `npm run eval`. To try the Cloudflare version locally, use `npm run cf:dev`. Pushing to `main` deploys it.

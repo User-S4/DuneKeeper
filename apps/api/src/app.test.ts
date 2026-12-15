@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DEV_TOKEN_HEADER } from '@app/shared';
+import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings } from '@app/shared';
 import { DEMO_CENTER as DC, DEV_TOKEN, DEVICE, json, makePrivatePackDir, makeTestApp } from './test-helpers';
 
 const DEMO_CENTER = { lat: DC[1], lng: DC[0] };
@@ -19,11 +19,13 @@ describe('region resolution by profile', () => {
     expect(r.region.id).toBe('demo-dunes');
   });
 
-  it('field matches a live pack by location and builds ad-hoc regions elsewhere', async () => {
+  it('field matches a live pack by location; elsewhere only dev mode gets a test area', async () => {
     const app = makeApp('field');
     const live = await json(await app.request(`/api/regions/resolve?lat=10&lng=10`));
     expect(live.region.id).toBe('test-live');
-    const adhoc = await json(await app.request(`/api/regions/resolve?lat=24.5&lng=50.1`));
+    const elsewhere = (headers: Record<string, string>) => app.request(`/api/regions/resolve?lat=24.5&lng=50.1`, { headers });
+    expect(await json(await elsewhere({}))).toEqual({ region: null, match: 'none' });
+    const adhoc = await json(await elsewhere({ [DEV_TOKEN_HEADER]: DEV_TOKEN, [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev' }) }));
     expect(adhoc.match).toBe('adhoc');
     expect(adhoc.region.kind).toBe('adhoc');
     const again = await app.request(`/api/regions/${encodeURIComponent(adhoc.region.id)}`);

@@ -68,10 +68,11 @@ describe('service areas', () => {
     expect(await resolve(t, FAR)).toEqual({ region: null, match: 'none' });
   });
 
-  it('replace the test areas on a test server, unless those are switched back on', async () => {
+  it('decide where preview works on a test server too, unless test areas are switched on', async () => {
     const t = makeTestApp('field', { staffToken: TOKEN });
-    expect((await resolve(t, FAR)).match).toBe('adhoc');
+    expect((await resolve(t, HERE)).match).toBe('none');
     await makeArea(t);
+    expect((await resolve(t, HERE)).match).toBe('contains');
     expect((await resolve(t, FAR)).match).toBe('none');
     await settings(t, { testAreas: true });
     expect((await resolve(t, FAR)).match).toBe('adhoc');
@@ -203,6 +204,7 @@ describe('refill stations and codes', () => {
 
   it('show up in a test area around them on a test server', async () => {
     const t = makeTestApp('field', { staffToken: TOKEN });
+    await settings(t, { testAreas: true });
     const here = (await resolve(t, HERE)).region.id;
     const st = await makeStation(t, here, { location: FAR });
     const there = (await resolve(t, FAR)).region.id;
@@ -249,6 +251,7 @@ describe('temporary test areas', () => {
 
   it('can become one named area that keeps what was recorded in them', async () => {
     const t = makeTestApp('field', { staffToken: TOKEN });
+    await settings(t, { testAreas: true });
     const first = (await resolve(t, HERE)).region.id;
     const second = (await resolve(t, [20.02, 20.02])).region.id;
     const far = (await resolve(t, FAR)).region.id;
@@ -267,6 +270,7 @@ describe('temporary test areas', () => {
 
   it('are left alone unless asked', async () => {
     const t = makeTestApp('field', { staffToken: TOKEN });
+    await settings(t, { testAreas: true });
     await makeStation(t, (await resolve(t, HERE)).region.id);
     await makeArea(t);
     expect((await state(t)).areas.filter((a) => a.source === 'test')).toHaveLength(1);

@@ -150,7 +150,7 @@ describe('points placed anywhere in dev mode', () => {
     const { id } = await json(await post(t, `/api/regions/${here}/pois`, body, undefined, dev));
 
     const ids = async (area: string, headers: Record<string, string>) => (await json(await get(t, `/api/regions/${area}/pois`, undefined, headers))).pois.map((p: { id: string }) => p.id);
-    const there = (await json(await get(t, `/api/regions/resolve?lat=${far[1] + 0.05}&lng=${far[0]}`))).region.id;
+    const there = (await json(await get(t, `/api/regions/resolve?lat=${far[1] + 0.05}&lng=${far[0]}`, undefined, dev))).region.id;
     // Testers see it everywhere; campers (production preview) never do.
     for (const area of [here, there, 'adhoc~40.00~40.00']) expect(await ids(area, dev)).toEqual([id]);
     for (const area of [here, there]) expect(await ids(area, camper)).toEqual([]);
@@ -188,11 +188,15 @@ describe('points placed anywhere in dev mode', () => {
     expect((await refill([-4.021, 31.148], strict)).reason).toBe('cooldown');
   });
 
-  it('gives dev mode a test area even where the dashboard switched them off', async () => {
+  it('gives only dev mode a test area, unless the dashboard switches them on', async () => {
     const t = makeTestApp('field');
-    t.regions.setManaged([], [], false);
-    expect(t.regions.resolve(far).region).toBeNull();
-    expect(t.regions.resolve(far, true).match).toBe('adhoc');
+    for (const setting of [undefined, false]) {
+      t.regions.setManaged([], [], setting);
+      expect(t.regions.resolve(far).region).toBeNull();
+      expect(t.regions.resolve(far, true).match).toBe('adhoc');
+    }
+    t.regions.setManaged([], [], true);
+    expect(t.regions.resolve(far).match).toBe('adhoc');
   });
 
   it('lists public areas with their points for use without signal', async () => {
