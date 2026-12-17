@@ -32,7 +32,7 @@ export function Choice<T extends string>({ label, options, value, onChange, tKey
 /** Quick crowdsourced status report. Queued in the outbox, so it works without signal. */
 export function ReportForm({ poi, regionId, fix, onDone }: Props) {
   const { t } = useTranslation();
-  const { notify } = useActivity();
+  const { notifyOutcome } = useActivity();
   const [water, setWater] = useState<(typeof WATER_LEVELS)[number]>();
   const [temperature, setTemperature] = useState<(typeof WATER_TEMPS)[number]>();
   const [queue, setQueue] = useState<(typeof QUEUE_LENGTHS)[number]>();
@@ -42,15 +42,15 @@ export function ReportForm({ poi, regionId, fix, onDone }: Props) {
 
   async function submit() {
     const clientId = crypto.randomUUID();
-    await outbox.enqueue('poi_report', regionId, paths.reports(regionId), {
+    const item = await outbox.enqueue('poi_report', regionId, paths.reports(regionId), {
       clientId,
       poiId: poi.id,
       ...(isRefill ? { water, temperature, queue } : { binFill }),
       reportedAt: new Date().toISOString(),
       location: fix?.position,
     });
-    notify({ tone: 'ok', key: navigator.onLine ? 'report.sent' : 'report.queued' });
     onDone();
+    void notifyOutcome(item, 'report.sent', 'report.queued');
   }
 
   return (

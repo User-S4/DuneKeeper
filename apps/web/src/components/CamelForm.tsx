@@ -21,7 +21,7 @@ const DAY_MS = 86_400_000;
 /** Report camels where the phone is. Queued in the outbox, so it works without signal and keeps the time they were seen. */
 export function CamelForm({ regionId, fix, onDone }: { regionId: string; fix: Fix; onDone: () => void }) {
   const { t, i18n } = useTranslation();
-  const { notify } = useActivity();
+  const { notifyOutcome } = useActivity();
   const { config } = useRuntime();
   const { mode } = useDevSettings();
   const wait = camelWaitMinutes(config?.settings);
@@ -41,11 +41,11 @@ export function CamelForm({ regionId, fix, onDone }: { regionId: string; fix: Fi
   async function submit() {
     if (!herd || recentSameCamels(readMine(mode), fix.position, Date.now(), wait)) return;
     const sighting: CamelSightingInput = { clientId: crypto.randomUUID(), herd, nearLitter, location: fix.position, accuracy: fix.accuracy, seenAt: new Date().toISOString() };
-    await outbox.enqueue('camel_sighting', regionId, paths.camels(regionId), sighting);
+    const item = await outbox.enqueue('camel_sighting', regionId, paths.camels(regionId), sighting);
     const { location, seenAt } = sighting;
     writeLocal(mineKey(mode), JSON.stringify([{ location, seenAt }, ...readMine(mode).filter((s) => Date.now() - new Date(s.seenAt).getTime() < DAY_MS)]));
-    notify({ tone: 'ok', key: navigator.onLine ? 'report.sent' : 'report.queued' });
     onDone();
+    void notifyOutcome(item, 'report.sent', 'report.queued');
   }
 
   if (earlier) {

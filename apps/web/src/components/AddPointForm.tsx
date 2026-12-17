@@ -20,7 +20,7 @@ interface Props {
 /** Add a bin, refill point or drop-off: where the phone is, or (dev mode) anywhere on the map. */
 export function AddPointForm({ regionId, fix, pin = null, onPin, onDone }: Props) {
   const { t } = useTranslation();
-  const { notify } = useActivity();
+  const { notifyOutcome } = useActivity();
   const [type, setType] = useState<PoiType>('bin');
   const [name, setName] = useState('');
   const [useAnyway, setUseAnyway] = useState(false);
@@ -37,15 +37,15 @@ export function AddPointForm({ regionId, fix, pin = null, onPin, onDone }: Props
 
   async function submit() {
     if (!location || !regionId) return;
-    await outbox.enqueue('community_poi', regionId, paths.communityPois(regionId), {
+    const item = await outbox.enqueue('community_poi', regionId, paths.communityPois(regionId), {
       clientId: crypto.randomUUID(),
       type,
       name: name.trim() || t(`layers.${type}`),
       location,
       createdAt: new Date().toISOString(),
     });
-    notify({ tone: 'ok', key: navigator.onLine ? 'addPoint.saved' : 'addPoint.queued' });
     onDone();
+    void notifyOutcome(item, 'addPoint.saved', 'addPoint.queued');
   }
 
   return (

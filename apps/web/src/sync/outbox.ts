@@ -38,6 +38,8 @@ const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422]);
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const PERIODIC_MS = 30_000;
+/** How long a form waits for the server before it says "saved" instead of "sent". */
+const OUTCOME_WAIT_MS = 4_000;
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 /** Used when IndexedDB is unavailable (some private modes): the queue then lasts for this session only. */
@@ -149,6 +151,33 @@ class Outbox {
   onResult(fn: ResultListener): () => void {
     this.resultListeners.add(fn);
     return () => this.resultListeners.delete(fn);
+  }
+
+  /**
+   * What became of an item that was just queued: 'sent' only once the server has answered. A phone
+   * with a very weak signal still counts as online, so `navigator.onLine` alone can't tell.
+   */
+  outcome(id: string): Promise<'sent' | 'waiting' | 'refused'> {
+    if (!navigator.onLine) return Promise.resolve('waiting');
+    return new Promise((resolve) => {
+      const finish = (o: 'sent' | 'waiting' | 'refused') => {
+        window.clearTimeout(timer);
+        offResult();
+        offChange();
+        resolve(o);
+      };
+      const offResult = this.onResult((r) => {
+        if (r.item.id !== id) return;
+        // The server can also answer that it did not keep it (camels reported twice).
+        const kept = r.ok && (r.response as { stored?: boolean } | null)?.stored !== false;
+        finish(kept ? 'sent' : 'refused');
+      });
+      // Tried and not delivered: no need to wait any longer.
+      const offChange = this.subscribe(() => {
+        if (this.items.some((i) => i.id === id && i.state === 'pending' && i.attempts > 0)) finish('waiting');
+      });
+      const timer = window.setTimeout(() => finish('waiting'), OUTCOME_WAIT_MS);
+    });
   }
 
   snapshot(): OutboxItem[] {

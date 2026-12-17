@@ -5,7 +5,7 @@ import { devSettings, useDevSettings } from '../dev/settings';
 import { saved } from '../lib/offline';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
-import { outbox, type SyncResult } from '../sync/outbox';
+import { outbox, type OutboxItem, type SyncResult } from '../sync/outbox';
 import { useOutbox, useSyncResults } from '../sync/useOutbox';
 
 const SUMMARY_POLL_MS = 20_000;
@@ -35,6 +35,8 @@ interface ActivityState {
   failedCount: number;
   notices: Notice[];
   notify: (n: Omit<Notice, 'id'>) => void;
+  /** Says whether a queued item was really sent or is waiting for signal. A refusal has its own message. */
+  notifyOutcome: (item: OutboxItem, sentKey: string, waitingKey: string) => Promise<void>;
   dismiss: (id: string) => void;
 }
 
@@ -102,6 +104,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     setNotices((prev) => [...prev.slice(-2), { ...n, id }]);
     window.setTimeout(() => setNotices((prev) => prev.filter((x) => x.id !== id)), 6000);
   }, []);
+  const notifyOutcome = useCallback(
+    async (item: OutboxItem, sentKey: string, waitingKey: string) => {
+      const outcome = await outbox.outcome(item.id);
+      if (outcome !== 'refused') notify({ tone: 'ok', key: outcome === 'sent' ? sentKey : waitingKey });
+    },
+    [notify],
+  );
   const dismiss = useCallback((id: string) => setNotices((prev) => prev.filter((x) => x.id !== id)), []);
 
   // Tell people once that they can now lose signal.
@@ -164,9 +173,10 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       failedCount: items.filter((i) => i.state === 'failed').length,
       notices,
       notify,
+      notifyOutcome,
       dismiss,
     }),
-    [summary, refreshSummary, checkin, checkIn, clearCheckin, items, notices, notify, dismiss],
+    [summary, refreshSummary, checkin, checkIn, clearCheckin, items, notices, notify, notifyOutcome, dismiss],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
