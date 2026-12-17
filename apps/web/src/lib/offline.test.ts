@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { circlePolygon, testAreaAt, testAreaOf, type LngLat, type PoiView, type RegionView } from '@app/shared';
+import { circlePolygon, publicSpot, testAreaAt, testAreaOf, type LngLat, type PoiView, type RegionView } from '@app/shared';
 import type { OutboxItem } from '../sync/outbox';
 import { tilesIn, tilesToSave } from '../map/offlineMap';
-import { resolveSaved, withQueued } from './offline';
+import { resolveSaved, withQueued, withQueuedCamels } from './offline';
 
 const area = (id: string, center: LngLat, radiusM: number): RegionView => ({ ...testAreaAt(center), id, kind: 'live', boundary: circlePolygon(center, radiusM) });
 const item = (kind: OutboxItem['kind'], body: unknown, state: OutboxItem['state'] = 'pending', mode: 'dev' | 'preview' = 'dev') => ({ id: 'x', kind, regionId: 'a', path: '', body, createdAt: '', attempts: 0, state, dev: { mode } }) as OutboxItem;
@@ -64,5 +64,22 @@ describe('map tiles to save', () => {
     expect(tiles).toContainEqual(street);
     expect(tiles).toContainEqual([0, 0, 0]);
     expect(tiles.length).toBeLessThan(250);
+  });
+});
+
+describe('camel sightings waiting to be sent', () => {
+  const s = { clientId: 'n1', herd: '2-5', nearLitter: 'yes', location: [10, 20], accuracy: 5, seenAt: '2026-01-02T00:00:00Z' };
+
+  it('show straight away, at the same rounded spot the server will give', () => {
+    const [mine] = withQueuedCamels([], [item('camel_sighting', s)], 'dev');
+    expect(mine).toEqual({ id: 's-n1', herd: '2-5', nearLitter: 'yes', location: publicSpot([10, 20]), seenAt: s.seenAt, waiting: true });
+  });
+
+  it('are not repeated once the server lists them, nor shown when refused or made in dev mode', () => {
+    const listed = withQueuedCamels([], [item('camel_sighting', s)], 'dev');
+    expect(withQueuedCamels(listed, [item('camel_sighting', s)], 'dev')).toHaveLength(1);
+    expect(withQueuedCamels([], [item('camel_sighting', s, 'failed')], 'dev')).toHaveLength(0);
+    expect(withQueuedCamels([], [item('camel_sighting', s)], 'preview')).toHaveLength(0);
+    expect(withQueuedCamels([], [item('camel_sighting', s, 'pending', 'preview')], 'preview')).toHaveLength(1);
   });
 });

@@ -13,7 +13,7 @@ interface Props {
   onDone: () => void;
 }
 
-function Choice<T extends string>({ label, options, value, onChange, tKey }: { label: string; options: readonly T[]; value: T | undefined; onChange: (v: T | undefined) => void; tKey: string }) {
+export function Choice<T extends string>({ label, options, value, onChange, tKey }: { label: string; options: readonly T[]; value: T | undefined; onChange: (v: T | undefined) => void; tKey: string }) {
   const { t } = useTranslation();
   return (
     <fieldset className="choice">

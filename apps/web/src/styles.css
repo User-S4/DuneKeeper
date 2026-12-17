@@ -497,6 +497,13 @@ button {
 
 .fab {
   box-shadow: var(--shadow);
+}
+
+.fab-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   margin-inline-start: auto;
 }
 
@@ -2027,6 +2034,15 @@ button.row-button:disabled {
 
 .confirm span {
   flex: 1 1 200px;
+}
+
+/* In a list row the question gets a line of its own, below the row's text and buttons. */
+.list li:has(> .confirm) {
+  flex-wrap: wrap;
+}
+
+.list li > .confirm {
+  order: 1;
 }
 
 .confirm .btn:not(.danger-solid) {

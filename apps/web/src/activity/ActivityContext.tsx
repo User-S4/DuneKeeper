@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AppMode, LngLat, MySummary } from '@app/shared';
+import type { AppMode, CamelSightingResponse, LngLat, MySummary } from '@app/shared';
 import { api, paths } from '../api/client';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { saved } from '../lib/offline';
@@ -118,6 +118,9 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
         if (!res.duplicate) notify(res.accepted ? { tone: 'ok', key: 'refill.accepted' } : { tone: 'warn', key: `refill.reason.${res.reason}` });
       } else if (r.item.kind === 'submission' && r.ok) {
         notify({ tone: 'ok', key: 'clean.uploaded' });
+      } else if (r.item.kind === 'camel_sighting' && r.ok) {
+        const { stored, reason } = r.response as CamelSightingResponse;
+        if (!stored) notify({ tone: 'warn', key: `camel.reason.${reason}` });
       } else if (!r.ok) {
         notify({ tone: 'error', key: 'sync.failedItem', params: { kind: r.item.kind } });
       }

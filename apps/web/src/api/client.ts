@@ -1,4 +1,4 @@
-import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type AdminPoint, type AdminPointInput, type AdminSettings, type AdminSettingsInput, type AdminState, type AreaInput, type Brand, type DevLock, type DevOptions, type DevSettings, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type PublicSettings, type RegionView, type VisionProviderId } from '@app/shared';
+import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type AdminPoint, type AdminPointInput, type AdminSettings, type AdminSettingsInput, type AdminState, type AreaInput, type Brand, type CamelSighting, type DevLock, type DevOptions, type DevSettings, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type PublicSettings, type RegionView, type StaffCamelInput, type StaffCamelSighting, type VisionProviderId } from '@app/shared';
 import { devSettings } from '../dev/settings';
 import { getDeviceId, readLocal } from '../lib/storage';
 
@@ -83,7 +83,7 @@ export interface RegionResolution {
 }
 
 export interface OfflineAreas {
-  areas: Array<{ region: RegionView; pois: PoiView[] }>;
+  areas: Array<{ region: RegionView; pois: PoiView[]; camels: CamelSighting[] }>;
 }
 
 const r = (regionId: string) => `/api/regions/${encodeURIComponent(regionId)}`;
@@ -94,6 +94,7 @@ export const paths = {
   refills: (regionId: string) => `${r(regionId)}/refills`,
   checkins: (regionId: string) => `${r(regionId)}/checkins`,
   submissions: (regionId: string) => `${r(regionId)}/submissions`,
+  camels: (regionId: string) => `${r(regionId)}/camels`,
 };
 
 export const api = {
@@ -104,6 +105,7 @@ export const api = {
   offlineAreas: () => request<OfflineAreas>('/api/regions/offline'),
   resolveRegion: (pt: LngLat | null) => request<RegionResolution>(pt ? `/api/regions/resolve?lat=${pt[1]}&lng=${pt[0]}` : '/api/regions/resolve', {}, 10_000),
   pois: (regionId: string) => request<{ pois: PoiView[] }>(`${r(regionId)}/pois`),
+  camels: (regionId: string) => request<{ camels: CamelSighting[] }>(paths.camels(regionId)),
   me: (regionId: string) => request<MySummary>(`${r(regionId)}/me`),
   claim: (regionId: string, rewardId: string) =>
     apiPost<{ code: string; id: string }>(`${r(regionId)}/claims`, { clientId: crypto.randomUUID(), rewardId }),
@@ -150,6 +152,9 @@ export const adminApi = {
   deletePoint: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/points/${encodeURIComponent(id)}`),
   deleteVisitorPoint: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/visitor-points/${encodeURIComponent(id)}`),
   adoptPoint: (areaId: string, id: string) => send<{ id: string }>('POST', `${areaPath(areaId)}/visitor-points/${encodeURIComponent(id)}/adopt`),
+  camels: (areaId: string) => staffRequest<{ camels: StaffCamelSighting[]; more: boolean }>(`${areaPath(areaId)}/camels`),
+  addCamels: (areaId: string, s: StaffCamelInput) => send<{ id: string }>('POST', `${areaPath(areaId)}/camels`, s),
+  deleteCamels: (areaId: string, id: string) => send<unknown>('DELETE', `${areaPath(areaId)}/camels/${encodeURIComponent(id)}`),
 };
 
 export interface AreaPoints {
@@ -175,6 +180,8 @@ export interface StaffStats {
   };
   daily: Array<{ date: string; bottlesSaved: number; verified: number; needsCleanup: number }>;
   hotspots: Array<{ location: [number, number]; weight: number; kind: 'campsite_litter' | 'bin_full' }>;
+  /** Camel sightings still on campers' map, at their exact positions, and how many were near litter. */
+  camels: { days: number; nearLitter: number; sightings: Array<Pick<StaffCamelSighting, 'location' | 'seenAt' | 'nearLitter'>> };
   stations: PoiView[];
 }
 

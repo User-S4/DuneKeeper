@@ -5,6 +5,7 @@ import { frameInstructions } from '@app/vlm';
 import { devLock, requestSettings, type AppDeps, type AppEnv } from './context';
 import { adminRoutes } from './routes/admin';
 import { activityRoutes } from './routes/activity';
+import { camelRoutes } from './routes/camels';
 import { regionRoutes } from './routes/regions';
 import { staffRoutes } from './routes/staff';
 import { submissionRoutes } from './routes/submissions';
@@ -58,6 +59,7 @@ export function createApp(deps: AppDeps) {
   app.route('/api/regions', regionRoutes(deps));
   app.route('/api/regions', activityRoutes(deps));
   app.route('/api/regions', submissionRoutes(deps));
+  app.route('/api/regions', camelRoutes(deps));
   const staff = staffRoutes(deps);
   staff.route('/admin', adminRoutes(deps)); // behind the staff sign-in, like everything on `staff`
   app.route('/api/staff', staff);

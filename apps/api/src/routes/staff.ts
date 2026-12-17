@@ -1,12 +1,13 @@
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { LabAnalyzeInputSchema, RedeemInputSchema, ReviewDecisionSchema, type ScanMeta, type VerificationResult } from '@app/shared';
+import { CAMEL_LITTER_M, LabAnalyzeInputSchema, RedeemInputSchema, ReviewDecisionSchema, camelDays, camelsSince, haversineMeters, type ScanMeta, type VerificationResult } from '@app/shared';
 import { bodyLimit } from 'hono/body-limit';
 import { instructionsFor } from '../verification/pipeline';
 import { LabProviders, runLab } from '../verification/lab';
 import { atomic, changes, schema } from '../db';
 import type { AppDeps, AppEnv } from '../context';
+import { listCamels } from '../regions/camels';
 import { listPois } from '../regions/pois';
 import { safeEqual } from '../secrets';
 
@@ -132,6 +133,11 @@ export function staffRoutes(deps: AppDeps) {
       ...fullBins.map((p) => ({ location: p.location, weight: p.latestReport?.binFill === 'overflowing' ? 4 : 2, kind: 'bin_full' as const })),
     ];
 
+    // Camels campers see on the map now, at their exact positions. Testers' ones would only blur the picture.
+    const shownDays = camelDays(admin.settings);
+    const camels = (await listCamels(db, region, 'campers', camelsSince(shownDays))).map(({ location, seenAt, nearLitter }) => ({ location, seenAt, nearLitter }));
+    const nearLitter = (s: (typeof camels)[number]) => s.nearLitter === 'yes' || hotspots.some((h) => haversineMeters(h.location, s.location) <= CAMEL_LITTER_M);
+
     return c.json({
       region: { id: region.id, name: region.name, center: region.center, defaultZoom: region.defaultZoom, boundary: region.boundary },
       totals: {
@@ -147,6 +153,7 @@ export function staffRoutes(deps: AppDeps) {
       },
       daily: days,
       hotspots,
+      camels: { days: shownDays, nearLitter: camels.filter(nearLitter).length, sightings: camels },
       stations: pois.filter((p) => p.type === 'refill_station' || p.type === 'bin' || p.type === 'recycling_bin'),
     });
   });

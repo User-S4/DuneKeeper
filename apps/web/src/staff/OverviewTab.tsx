@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { CAMEL_LITTER_M } from '@app/shared';
 import type { StaffStats } from '../api/client';
 import { localized } from '../i18n';
 import { DailyColumns } from './DailyColumns';
@@ -44,7 +45,9 @@ export function OverviewTab({ stats }: { stats: StaffStats }) {
       <section className="card">
         <h2>{t('staff.hotspots')}</h2>
         <p className="muted small">{t('staff.hotspotsHint', { count: stats.hotspots.length })}</p>
+        <p className="muted small">{t('staff.camelsHint', { days: stats.camels.days, count: stats.camels.sightings.length, near: stats.camels.nearLitter, meters: CAMEL_LITTER_M })}</p>
         <HotspotMap stats={stats} label={t('staff.hotspots')} />
+        <p className="muted small">{t('staff.camelsLegend')}</p>
       </section>
 
       <section className="card">

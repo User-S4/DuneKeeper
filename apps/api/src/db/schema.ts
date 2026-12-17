@@ -215,6 +215,29 @@ export const areaPoints = sqliteTable(
   (t) => [index('area_points_region').on(t.regionId)],
 );
 
+/** Camels campers have seen, or staff added. Campers get them with rounded positions. */
+export const camelSightings = sqliteTable(
+  'camel_sightings',
+  {
+    /** `s-` and the client id, so a sighting replayed from the offline queue is stored once. */
+    id: text('id').primaryKey(),
+    regionId: text('region_id').notNull(),
+    herd: text('herd').notNull(),
+    nearLitter: text('near_litter'),
+    lng: real('lng').notNull(),
+    lat: real('lat').notNull(),
+    accuracy: real('accuracy'),
+    /** Null: added in the dashboard. */
+    deviceId: text('device_id'),
+    /** When they were seen, by the phone's clock. */
+    seenAt: text('seen_at').notNull(),
+    receivedAt: text('received_at').notNull(),
+    /** Reported in dev mode: only testers and staff see it. */
+    tester: integer('tester', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('camel_sightings_seen').on(t.seenAt), index('camel_sightings_device').on(t.deviceId, t.seenAt)],
+);
+
 export const DDL = `
 CREATE TABLE IF NOT EXISTS community_pois (
   id TEXT PRIMARY KEY,
@@ -382,6 +405,22 @@ CREATE TABLE IF NOT EXISTS area_points (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS area_points_region ON area_points(region_id);
+
+CREATE TABLE IF NOT EXISTS camel_sightings (
+  id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL,
+  herd TEXT NOT NULL,
+  near_litter TEXT,
+  lng REAL NOT NULL,
+  lat REAL NOT NULL,
+  accuracy REAL,
+  device_id TEXT,
+  seen_at TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  tester INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS camel_sightings_seen ON camel_sightings(seen_at);
+CREATE INDEX IF NOT EXISTS camel_sightings_device ON camel_sightings(device_id, seen_at);
 `;
 
 /**

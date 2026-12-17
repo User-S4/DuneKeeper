@@ -7,18 +7,19 @@ import { localized } from '../i18n';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
 import { AreasTab, testAreaName } from '../staff/AreasTab';
+import { CamelsTab } from '../staff/CamelsTab';
 import { OverviewTab } from '../staff/OverviewTab';
 import { PointsTab } from '../staff/PointsTab';
 import { ReviewQueue } from '../staff/ReviewQueue';
 import { RewardsTab } from '../staff/RewardsTab';
 import { SettingsTab } from '../staff/SettingsTab';
 
-const TABS = ['overview', 'review', 'points', 'rewards', 'areas', 'settings'] as const;
+const TABS = ['overview', 'review', 'points', 'camels', 'rewards', 'areas', 'settings'] as const;
 type Tab = (typeof TABS)[number];
 /** Links made for the earlier dashboard. */
 const OLD_TABS: Record<string, Tab> = { lab: 'settings', redeem: 'rewards', codes: 'points' };
 /** These look at one area at a time; areas and settings cover all of them. */
-const PER_AREA = new Set<Tab>(['overview', 'review', 'points', 'rewards']);
+const PER_AREA = new Set<Tab>(['overview', 'review', 'points', 'camels', 'rewards']);
 const AREA_KEY = 'staff-area';
 
 /** The area to open with: the link's, the last one used, the one the device is in, else the first that is on. */
@@ -206,6 +207,7 @@ export function StaffPage() {
           />
         )}
         {section && section.state.areas.length > 0 && tab === 'points' && <PointsTab {...section} />}
+        {section && section.state.areas.length > 0 && tab === 'camels' && <CamelsTab {...section} />}
         {section && section.state.areas.length > 0 && tab === 'rewards' && <RewardsTab key={areaId} {...section} />}
         {section && tab === 'areas' && <AreasTab {...section} onSelect={pick} from={params.get('from')} onFromDone={() => params.has('from') && setParams({ tab: 'areas' }, { replace: true })} />}
         {section && tab === 'settings' && <SettingsTab {...section} openPhotoTest={asked === 'lab'} />}

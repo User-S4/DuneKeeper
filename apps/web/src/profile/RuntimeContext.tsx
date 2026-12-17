@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { effectiveProfile, haversineMeters, pointInArea, type LngLat, type PoiView } from '@app/shared';
+import { effectiveProfile, haversineMeters, pointInArea, type CamelSighting, type CamelSightingInput, type CamelSightingResponse, type LngLat, type PoiView } from '@app/shared';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { ApiError, api, type RegionResolution, type RuntimeConfig, type ServerConfig } from '../api/client';
-import { queuedPoint, resolveOffline, saved, withQueued } from '../lib/offline';
+import { queuedCamel, queuedPoint, resolveOffline, saved, withQueued, withQueuedCamels } from '../lib/offline';
 import { DeviceLocationSource, SimulatedLocationSource, type Fix, type LocationError, type LocationSource } from '../location/sources';
 import { prepareOffline } from '../map/offlineMap';
 import type { SyncResult } from '../sync/outbox';
@@ -16,6 +16,8 @@ interface RuntimeState {
   resolution: RegionResolution | null;
   /** The area's points, including ones added on this phone and not sent yet. */
   pois: PoiView[];
+  /** Camels seen in the area, including sightings not sent yet. */
+  camels: CamelSighting[];
   /** Everything needed without signal is on the phone. */
   offlineReady: boolean;
   /** Sim profile only: teleport the simulated device. */
@@ -84,6 +86,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     return last?.match === 'adhoc' && !testAreas ? null : last;
   });
   const [serverPois, setServerPois] = useState<PoiView[]>([]);
+  const [serverCamels, setServerCamels] = useState<CamelSighting[]>([]);
   const queue = useOutbox();
   const sourceRef = useRef<LocationSource | null>(null);
 
@@ -215,18 +218,39 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => setServerPois((regionId && saved.points(dev.mode, regionId)) || []), [regionId, dev.mode]);
   useEffect(refreshPois, [refreshPois, tick]);
 
+  const refreshCamels = useCallback(() => {
+    if (!regionId) return;
+    api
+      .camels(regionId)
+      .then((r) => {
+        saved.saveCamels(dev.mode, regionId, r.camels);
+        if (latest.current.resolution?.region?.id === regionId && latest.current.mode === dev.mode) setServerCamels(r.camels);
+      })
+      .catch(() => {
+        /* no signal: the saved sightings stay */
+      });
+  }, [regionId, dev.mode]);
+  useEffect(() => setServerCamels((regionId && saved.camels(dev.mode, regionId)) || []), [regionId, dev.mode]);
+  useEffect(refreshCamels, [refreshCamels, tick]);
+
   // New points and reports change what the map shows once they reach the server.
   const onResult = useCallback(
     (r: SyncResult) => {
+      if (r.ok && r.item.kind === 'camel_sighting') {
+        const mine = latest.current.mode === 'dev' || r.item.dev?.mode !== 'dev';
+        if (mine && (r.response as CamelSightingResponse).stored) setServerCamels((prev) => [...prev, queuedCamel(r.item.body as CamelSightingInput)]);
+        return refreshCamels();
+      }
       if (!r.ok || (r.item.kind !== 'poi_report' && r.item.kind !== 'community_poi')) return;
       // Keep showing a point between leaving the queue and the refreshed list.
       if (r.item.kind === 'community_poi' && (latest.current.mode === 'dev' || r.item.dev?.mode !== 'dev')) setServerPois((prev) => [...prev, queuedPoint(r.item.body as Parameters<typeof queuedPoint>[0])]);
       refreshPois();
     },
-    [refreshPois],
+    [refreshPois, refreshCamels],
   );
   useSyncResults(onResult);
   const pois = useMemo(() => withQueued(serverPois, queue, dev.mode), [serverPois, queue, dev.mode]);
+  const camels = useMemo(() => withQueuedCamels(serverCamels, queue, dev.mode), [serverCamels, queue, dev.mode]);
 
   // Save the maps and the rest of what a scan needs while there is signal.
   const region = resolution?.region ?? null;
@@ -252,7 +276,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     return (pt: LngLat) => (sourceRef.current as SimulatedLocationSource | null)?.moveTo(pt);
   }, [config]);
 
-  const value: RuntimeState = { config, configError, fix, locationError, resolution, pois, offlineReady, simMoveTo };
+  const value: RuntimeState = { config, configError, fix, locationError, resolution, pois, camels, offlineReady, simMoveTo };
   return <RuntimeCtx.Provider value={value}>{children}</RuntimeCtx.Provider>;
 }
 

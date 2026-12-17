@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AdminSettingsInput, SceneMode } from '@app/shared';
+import { CAMEL_DAYS_SHOWN, CAMEL_WAIT_MINUTES, type AdminSettingsInput, type SceneMode } from '@app/shared';
 import { adminApi } from '../api/client';
 import { NumberSetting, Row, Seg, Toggle } from '../components/controls';
 import { ModelSelect, choiceKey, parseChoice } from '../pages/DevPage';
@@ -47,6 +47,8 @@ export function SettingsTab({ state, reload, openPhotoTest }: SectionProps & { o
           <NumberSetting label={t('admin.settings.minStay')} hint={t('admin.settings.minStayHint')} value={s.verification?.minCheckinAgeMinutes} fallback={v.minCheckinAgeMinutes} min={0} max={1440} onChange={(minCheckinAgeMinutes) => limits({ minCheckinAgeMinutes })} />
           <NumberSetting label={t('dev.scansPerDay')} value={s.verification?.maxSubmissionsPerDay} fallback={v.maxSubmissionsPerDay} min={1} max={1000} onChange={(maxSubmissionsPerDay) => limits({ maxSubmissionsPerDay })} />
           <Toggle label={t('admin.settings.realRewards')} hint={t('admin.settings.realRewardsHint')} checked={s.rewardsAreReal ?? d.profile.rewardsAreReal} onChange={(rewardsAreReal) => set({ rewardsAreReal })} />
+          <NumberSetting label={t('admin.settings.camelDays')} hint={t('admin.settings.camelDaysHint')} value={s.camelDays} fallback={CAMEL_DAYS_SHOWN} min={1} max={90} onChange={(n) => set({ camelDays: n === undefined ? undefined : Math.round(n) })} />
+          <NumberSetting label={t('admin.settings.camelWait')} hint={t('admin.settings.camelWaitHint')} value={s.camelWaitMinutes} fallback={CAMEL_WAIT_MINUTES} min={0} max={1440} onChange={(n) => set({ camelWaitMinutes: n === undefined ? undefined : Math.round(n) })} />
           <Toggle label={t('admin.settings.visitorPoints')} hint={t('admin.settings.visitorPointsHint')} checked={s.visitorsAddPoints ?? d.profile.allowCommunityPoiCreation} onChange={(visitorsAddPoints) => set({ visitorsAddPoints })} />
           {state.testAreasAvailable && <Toggle label={t('admin.settings.testAreas')} hint={t('admin.settings.testAreasHint')} checked={s.testAreas ?? state.testAreasOn} onChange={(testAreas) => set({ testAreas })} />}
         </section>

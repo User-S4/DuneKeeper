@@ -1,25 +1,38 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
-import { testAreaAt, type LngLat, type PoiType } from '@app/shared';
+import { camelDays, camelsSince, testAreaAt, type CamelSighting, type LngLat, type PoiType } from '@app/shared';
 import { AddPointForm } from '../components/AddPointForm';
+import { CamelForm } from '../components/CamelForm';
+import { CamelSheet } from '../components/CamelSheet';
 import { DebugPanel } from '../components/DebugPanel';
 import { PoiSheet } from '../components/PoiSheet';
 import { formatRelativeTime } from '../lib/format';
+import { CAMEL_COLOR } from '../map/camelIcons';
 import { MapView } from '../map/MapView';
 import { POI_COLORS, POI_ORDER } from '../map/poiStyle';
 import { useDevSettings } from '../dev/settings';
 import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 
+const NO_CAMELS: CamelSighting[] = [];
+
 export function MapPage() {
   const { t, i18n } = useTranslation();
-  const { config, fix, locationError, resolution, pois, simMoveTo } = useRuntime();
+  const { config, fix, locationError, resolution, pois, camels, simMoveTo } = useRuntime();
   const [visible, setVisible] = useState<Set<PoiType>>(() => new Set(POI_ORDER));
   // Other screens can open the map on one point: /?point=<id>.
   const [params, setParams] = useSearchParams();
   const linked = params.get('point');
   const [selectedId, setSelectedId] = useState<string | null>(linked);
   const [adding, setAdding] = useState(false);
+  const [showCamels, setShowCamels] = useState(true);
+  /** Reporting camels, or looking at sightings (their ids). */
+  const [spotting, setSpotting] = useState(false);
+  const [camelIds, setCamelIds] = useState<string[]>([]);
+  const days = camelDays(config?.settings);
+  // Checked here too: a phone without signal keeps showing what it saved earlier.
+  const recentCamels = useMemo(() => camels.filter((s) => s.seenAt >= camelsSince(days)).sort((a, b) => b.seenAt.localeCompare(a.seenAt)), [camels, days]);
+  const tappedCamels = useMemo(() => (showCamels ? recentCamels.filter((s) => camelIds.includes(s.id)) : NO_CAMELS), [showCamels, recentCamels, camelIds]);
   // Dev mode places points anywhere on the map; campers add them where they stand.
   const anywhere = useDevSettings().mode === 'dev' && !!config?.devAllowed;
   const [pin, setPin] = useState<LngLat | null>(null);
@@ -30,6 +43,7 @@ export function MapPage() {
   const focus = useMemo(() => pois.find((p) => p.id === linked)?.location ?? null, [pois, linked]);
   const select = (id: string | null) => {
     setSelectedId(id);
+    setCamelIds([]);
     if (linked && id !== linked) setParams({}, { replace: true });
   };
 
@@ -73,16 +87,25 @@ export function MapPage() {
       />
     );
   else if (adding && fix && regionId) bottom = <AddPointForm regionId={regionId} fix={fix} onDone={() => setAdding(false)} />;
+  else if (spotting && fix && regionId) bottom = <CamelForm regionId={regionId} fix={fix} onDone={() => setSpotting(false)} />;
+  else if (tappedCamels.length) bottom = <CamelSheet sightings={tappedCamels} onClose={() => setCamelIds([])} />;
   else if (selected && regionId) bottom = <PoiSheet poi={selected} regionId={regionId} fix={fix} onClose={() => select(null)} />;
   else
     bottom = (
       <div className="bottom-row">
         <DebugPanel />
-        {canAdd && (
-          <button className="btn primary fab" onClick={startAdding}>
-            + {t('addPoint.button')}
-          </button>
-        )}
+        <div className="fab-stack">
+          {canAdd && (
+            <button className="btn fab" onClick={startAdding}>
+              + {t('addPoint.button')}
+            </button>
+          )}
+          {fix && regionId && (
+            <button className="btn primary fab" onClick={() => setSpotting(true)}>
+              {t('camel.button')}
+            </button>
+          )}
+        </div>
       </div>
     );
 
@@ -95,7 +118,16 @@ export function MapPage() {
         visibleTypes={visible}
         onSelectPoi={(id) => {
           setAdding(false);
+          setSpotting(false);
           select(id);
+        }}
+        camels={showCamels ? recentCamels : NO_CAMELS}
+        camelDays={days}
+        onSelectCamels={(ids) => {
+          setAdding(false);
+          setSpotting(false);
+          select(null);
+          setCamelIds(ids);
         }}
         focus={focus}
         onMapTap={simMoveTo ?? undefined}
@@ -115,6 +147,10 @@ export function MapPage() {
               {t(`layers.${type}`)}
             </button>
           ))}
+          <button className="chip" aria-pressed={showCamels} onClick={() => setShowCamels((on) => !on)}>
+            <span className="type-dot" style={{ background: CAMEL_COLOR }} aria-hidden />
+            {t('camel.layer')}
+          </button>
         </div>
       </div>
 

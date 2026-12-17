@@ -4,11 +4,12 @@ import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '../map/maplibreWorker';
 import { bboxOfArea, type AreaGeometry, type LngLat, type PoiType } from '@app/shared';
+import { CAMEL_COLOR } from '../map/camelIcons';
 import { DEFAULT_STYLE_URL, POI_COLORS } from '../map/poiStyle';
 
 export interface MapPoint {
   id: string;
-  type: PoiType;
+  type: PoiType | 'camel';
   location: LngLat;
   /** Switched off or hidden: drawn faded. */
   off?: boolean;
@@ -49,7 +50,7 @@ export function AdminMap(props: Props) {
     const p = latest.current;
     const set = (id: string, data: GeoJSON.FeatureCollection) => (map.getSource(id) as GeoJSONSource).setData(data);
     set('areas', collection(p.areas.map((a) => ({ type: 'Feature', geometry: a.boundary, properties: { current: !!a.current } }))));
-    set('points', collection((p.points ?? []).map((x) => point(x.location, { id: x.id, color: POI_COLORS[x.type], opacity: x.off ? 0.35 : 1 }))));
+    set('points', collection((p.points ?? []).map((x) => point(x.location, { id: x.id, color: x.type === 'camel' ? CAMEL_COLOR : POI_COLORS[x.type], opacity: x.off ? 0.35 : 1 }))));
     set('corners', collection((p.corners ?? []).map((c) => point(c))));
     set('pin', p.pin ? collection([point(p.pin)]) : EMPTY);
     set('me', p.me ? collection([point(p.me)]) : EMPTY);

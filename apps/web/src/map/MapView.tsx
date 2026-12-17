@@ -3,8 +3,9 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, MapMouseEvent, StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './maplibreWorker';
-import { pointInArea, type LngLat, type PoiType, type PoiView, type RegionView } from '@app/shared';
+import { pointInArea, type CamelSighting, type LngLat, type PoiType, type PoiView, type RegionView } from '@app/shared';
 import type { Fix } from '../location/sources';
+import { CAMEL_LAYER, addCamelLayer, camelFeatures, drawCamelIcons } from './camelIcons';
 import { DEFAULT_STYLE_URL, POI_COLORS, POI_ORDER } from './poiStyle';
 
 interface Props {
@@ -13,6 +14,11 @@ interface Props {
   fix: Fix | null;
   visibleTypes: Set<PoiType>;
   onSelectPoi: (id: string | null) => void;
+  /** Camel sightings to show (none when switched off), and over how many days they fade. */
+  camels: CamelSighting[];
+  camelDays: number;
+  /** One sighting was tapped, or a group made at one spot. */
+  onSelectCamels: (ids: string[]) => void;
   /** Called for taps on empty map: moves the simulated device. */
   onMapTap?: (pt: LngLat) => void;
   /** While a point is being placed: where the pin is (null = not placed yet). Every tap, or dragging the pin, moves it. */
@@ -30,7 +36,7 @@ const BLANK_STYLE: StyleSpecification = { version: 8, sources: {}, layers: [{ id
 const feature = (geometry: GeoJSON.Geometry, properties: GeoJSON.GeoJsonProperties = {}): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
 
 export function MapView(props: Props) {
-  const { region, pois, fix, visibleTypes, placing, focus } = props;
+  const { region, pois, fix, visibleTypes, camels, camelDays, placing, focus } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
@@ -49,8 +55,23 @@ export function MapView(props: Props) {
     const set = (id: string, data: GeoJSON.Feature | GeoJSON.FeatureCollection) => (map.getSource(id) as GeoJSONSource).setData(data);
     set('region', p.region ? feature(p.region.boundary) : EMPTY);
     set('pois', { type: 'FeatureCollection', features: p.pois.map((x) => feature({ type: 'Point', coordinates: x.location }, { id: x.id, type: x.type })) });
+    set('camels', camelFeatures(p.camels, p.camelDays));
     set('me', p.fix ? feature({ type: 'Point', coordinates: p.fix.position }) : EMPTY);
     for (const type of POI_ORDER) map.setLayoutProperty(`poi-${type}`, 'visibility', p.visibleTypes.has(type) ? 'visible' : 'none');
+  }
+
+  /** A group opens up when the map can pull it apart; otherwise its sightings are listed. */
+  async function openCamels(map: maplibregl.Map, hit: maplibregl.MapGeoJSONFeature) {
+    const { id, cluster_id: group } = hit.properties as { id?: string; cluster_id?: number };
+    if (group === undefined) return latest.current.onSelectCamels([String(id)]);
+    const source = map.getSource('camels') as GeoJSONSource;
+    const leaves = await source.getClusterLeaves(group, 1000, 0).catch(() => []);
+    if (!leaves.length || mapRef.current !== map) return;
+    const at = (f: GeoJSON.Feature) => (f.geometry as GeoJSON.Point).coordinates;
+    if (new Set(leaves.map((f) => at(f).join())).size === 1) return latest.current.onSelectCamels(leaves.map((f) => String(f.properties?.id)));
+    const zoom = await source.getClusterExpansionZoom(group).catch(() => map.getZoom() + 2);
+    touched.current = true;
+    map.easeTo({ center: at(hit) as LngLat, zoom: zoom + 0.5 });
   }
 
   // Create the map once.
@@ -66,6 +87,7 @@ export function MapView(props: Props) {
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
+    drawCamelIcons(map);
 
     // The map credits open over the bottom buttons; fold them away once they have been readable for a while.
     const credits = window.setTimeout(() => containerRef.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), CREDITS_MS);
@@ -89,6 +111,7 @@ export function MapView(props: Props) {
     map.on('style.load', () => {
       for (const id of ['region', 'pois', 'me']) map.addSource(id, { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'region-line', type: 'line', source: 'region', paint: { 'line-color': '#b4652a', 'line-width': 2, 'line-dasharray': [2, 2] } });
+      addCamelLayer(map); // below the points, so a station stays easy to tap
       for (const type of POI_ORDER) {
         map.addLayer({
           id: `poi-${type}`,
@@ -121,10 +144,12 @@ export function MapView(props: Props) {
       if (placingNow) return placingNow.onMove(pt);
       const hit = ready.current ? map.queryRenderedFeatures(e.point, { layers: POI_LAYERS })[0] : undefined;
       if (hit) return onSelectPoi(String(hit.properties?.id));
+      const camel = ready.current ? map.queryRenderedFeatures(e.point, { layers: [CAMEL_LAYER] })[0] : undefined;
+      if (camel) return void openCamels(map, camel);
       onSelectPoi(null);
       onMapTap?.(pt);
     });
-    for (const layer of POI_LAYERS) {
+    for (const layer of [...POI_LAYERS, CAMEL_LAYER]) {
       map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
     }
@@ -142,7 +167,7 @@ export function MapView(props: Props) {
   }, []);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(draw, [region, pois, fix, visibleTypes]);
+  useEffect(draw, [region, pois, fix, visibleTypes, camels, camelDays]);
 
   // Open on the phone's position, or on the area while that isn't known. Never move a map someone has already moved.
   const me = region && fix && pointInArea(fix.position, region.boundary) ? fix.position : null;

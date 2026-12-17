@@ -4,7 +4,7 @@ import { ApiError, NetworkError, apiPost } from '../api/client';
 import { devSettings } from '../dev/settings';
 import { BlurUnavailableError, blurPeople, needsBlurBeforeUpload } from '../privacy/blur';
 
-export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission';
+export type OutboxKind = 'poi_report' | 'community_poi' | 'refill' | 'checkin' | 'submission' | 'camel_sighting';
 
 export interface OutboxItem {
   /** The client id inside the body, so replays are de-duplicated server side. */

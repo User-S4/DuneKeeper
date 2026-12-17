@@ -6,8 +6,11 @@ import {
   pointInArea,
   type LngLat,
   anywhereOn,
+  camelDays,
+  camelsSince,
 } from '@app/shared';
 import { changes, schema } from '../db';
+import { publicCamels } from '../regions/camels';
 import { listPois as listPoisFor } from '../regions/pois';
 import type { Audience } from '../regions/registry';
 import { isDeviceId, type AppDeps, type AppEnv } from '../context';
@@ -23,7 +26,7 @@ function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat |
   return [ln, la];
 }
 
-export function regionRoutes({ db, regions }: AppDeps) {
+export function regionRoutes({ db, regions, admin }: AppDeps) {
   const app = new Hono<AppEnv>();
 
   const listPois = (regionId: string, audience: Audience) => listPoisFor(db, regions, regionId, audience);
@@ -33,9 +36,11 @@ export function regionRoutes({ db, regions }: AppDeps) {
     return c.json(regions.resolve(pt, c.get('dev')?.mode === 'dev'));
   });
 
-  /** Every area with its points, saved on the phone so the app works where there is no signal. */
+  /** Every area with its points and camel sightings, saved on the phone so the app works where there is no signal. */
   app.get('/offline', async (c) => {
-    const areas = await Promise.all(regions.offlineAreas().map(async (region) => ({ region, pois: await listPois(region.id, c.get('audience')) })));
+    const audience = c.get('audience');
+    const since = camelsSince(camelDays(admin.settings));
+    const areas = await Promise.all(regions.offlineAreas().map(async (region) => ({ region, pois: await listPois(region.id, audience), camels: await publicCamels(db, region, audience, since) })));
     return c.json({ areas });
   });
 

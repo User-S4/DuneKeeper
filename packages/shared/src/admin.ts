@@ -164,6 +164,10 @@ export const AdminSettingsSchema = z.object({
   rewardsAreReal: z.boolean().optional(),
   /** Test servers only: outside every service area, production preview works in a temporary test area too (dev mode always does). */
   testAreas: z.boolean().optional(),
+  /** How many days a camel sighting stays on the map. */
+  camelDays: num(1, 90).int().optional(),
+  /** Minutes before one phone may report camels at the same place again. */
+  camelWaitMinutes: num(0, 24 * 60).int().optional(),
   /** A message shown at the top of the app. */
   announcement: NameSchema(200).optional(),
 });
@@ -171,11 +175,11 @@ export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
 export type AdminSettingsInput = z.input<typeof AdminSettingsSchema>;
 
 /** The part of the settings every phone receives (no AI configuration). */
-export type PublicSettings = Pick<AdminSettings, 'verification' | 'guidedScan' | 'visitorsAddPoints' | 'rewardsAreReal' | 'announcement'>;
+export type PublicSettings = Pick<AdminSettings, 'verification' | 'guidedScan' | 'visitorsAddPoints' | 'rewardsAreReal' | 'camelDays' | 'camelWaitMinutes' | 'announcement'>;
 
 export function publicSettings(s: AdminSettings): PublicSettings {
-  const { verification, guidedScan, visitorsAddPoints, rewardsAreReal, announcement } = s;
-  return { verification, guidedScan, visitorsAddPoints, rewardsAreReal, announcement };
+  const { verification, guidedScan, visitorsAddPoints, rewardsAreReal, camelDays, camelWaitMinutes, announcement } = s;
+  return { verification, guidedScan, visitorsAddPoints, rewardsAreReal, camelDays, camelWaitMinutes, announcement };
 }
 
 /* ------------------------------------------------------------------ */

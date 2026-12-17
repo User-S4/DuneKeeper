@@ -86,6 +86,21 @@ A **service area** is a boundary with its own refill and scan limits and its own
 
 **Rewards** unlock at a number of bottles, clean campsites, or both. Badges are automatic. Vouchers, gifts and prize-draw entries give a code, either once per phone or every time the target is reached again.
 
+## Camel sightings
+
+A sighting has a herd size (1, 2–5, 6–10 or more than 10), an optional answer about litter nearby, the phone's position and the time on the phone. It goes through the same offline queue as refills and reports.
+
+- **Time:** the phone's time is kept however late a sighting arrives. Only a clock that runs ahead is corrected.
+- **Position:** campers get it rounded to a 250 m square. Staff see the exact one.
+- **On the map:** sightings show for 14 days, changeable in Staff → Settings. They keep full colour for 2 days, then fade to 30%. Nearby ones are grouped, and the number counts sightings, not camels.
+- **Repeats:** after a report, the same phone waits 60 minutes before reporting within 500 m of it again. The wait can be changed in Staff → Settings; 0 switches it off. The app locks the form, also without signal, and the server checks again by the time the camels were seen. Two different phones can still report the same camels.
+- **Limit:** 10 per phone within 24 hours. Sightings earn no rewards.
+- **Dashboard:** staff can add and delete sightings. The overview shows them with the litter hotspots and counts those near litter: the camper said so, or a hotspot is within 500 m.
+
+Sightings show where campers were, not where all the camels are, and a hotspot is where litter was found, even if it was picked up later.
+
+The numbers are in `packages/shared/src/camels.ts`.
+
 ## How a campsite scan is checked
 
 1. **Check-in:** the camper checks in where they set up camp. The scan stays locked until the minimum stay is over.
@@ -107,9 +122,9 @@ The code is in `apps/api/src/verification/`.
 
 ## Working offline
 
-With signal, the phone saves the app, every service area and its stations, the map nearby and around the three nearest areas, and the files for blurring people. The app then says it is ready to work without signal.
+With signal, the phone saves the app, every service area with its stations and camel sightings, the map nearby and around the three nearest areas, and the files for blurring people. The app then says it is ready to work without signal.
 
-Offline, it works out its area by itself. Check-ins, refills, scans, status reports and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Claiming a reward needs signal.
+Offline, it works out its area by itself. Check-ins, refills, scans, status reports, camel sightings and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Claiming a reward needs signal.
 
 The code is in `apps/web/src/lib/offline.ts`, `map/offlineMap.ts` and `sync/outbox.ts`.
 

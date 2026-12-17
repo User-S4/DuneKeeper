@@ -13,3 +13,4 @@ export * from './lab';
 export * from './scan';
 export * from './dev';
 export * from './admin';
+export * from './camels';

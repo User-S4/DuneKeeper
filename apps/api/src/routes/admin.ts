@@ -8,6 +8,7 @@ import {
   AdminSettingsSchema,
   AreaInputSchema,
   PointImportSchema,
+  StaffCamelInputSchema,
   devAllowed,
   effectiveProfile,
   pointInArea,
@@ -22,6 +23,7 @@ import {
 import type { z } from 'zod';
 import type { AppDeps, AppEnv } from '../context';
 import { atomic, changes, schema } from '../db';
+import { MAX_CAMELS, listCamels } from '../regions/camels';
 import { freeNumber } from '../regions/registry';
 import { retire } from '../admin/store';
 
@@ -74,7 +76,7 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
   }
 
   /** Tables whose rows belong to an area. */
-  const AREA_TABLES = [schema.submissions, schema.refills, schema.checkins, schema.communityPois, schema.areaPoints, schema.poiReports, schema.claims] as const;
+  const AREA_TABLES = [schema.submissions, schema.refills, schema.checkins, schema.communityPois, schema.areaPoints, schema.poiReports, schema.claims, schema.camelSightings] as const;
 
   /** Temporary test areas exist only as ids on the data collected there. */
   async function testAreas(): Promise<RegionView[]> {
@@ -314,6 +316,34 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
     ]);
     await admin.reload();
     return c.json({ id }, 201);
+  });
+
+  /* ------------------------- camel sightings ------------------------ */
+
+  /** Everything reported in the area, including sightings too old for the app's map. */
+  app.get('/areas/:id/camels', async (c) => {
+    const region = regions.view(c.req.param('id'));
+    if (!region) return c.json({ error: 'region_not_found' }, 404);
+    const camels = await listCamels(db, region, 'staff');
+    return c.json({ camels, more: camels.length >= MAX_CAMELS });
+  });
+
+  app.post('/areas/:id/camels', async (c) => {
+    const region = regions.view(c.req.param('id'));
+    if (!region) return c.json({ error: 'region_not_found' }, 404);
+    const s = await body(c, StaffCamelInputSchema);
+    if (!pointInArea(s.location, region.boundary)) throw new InputError('outside_region');
+    const now = new Date().toISOString();
+    const seenAt = new Date(s.seenAt).toISOString();
+    if (seenAt > now) throw new InputError('in_future');
+    const id = `s-${randomId(12)}`;
+    await db.insert(schema.camelSightings).values({ id, regionId: region.id, herd: s.herd, nearLitter: s.nearLitter, lng: s.location[0], lat: s.location[1], deviceId: null, seenAt, receivedAt: now, tester: false }).run();
+    return c.json({ id }, 201);
+  });
+
+  app.delete('/areas/:id/camels/:sid', async (c) => {
+    const res = await db.delete(schema.camelSightings).where(eq(schema.camelSightings.id, c.req.param('sid'))).run();
+    return changes(res) ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404);
   });
 
   return app;

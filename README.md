@@ -57,6 +57,10 @@ Refills and verified clean campsites unlock rewards at set targets, such as 5 bo
 - **Badges** are given automatically.
 - **Vouchers, gifts and prize-draw entries** are claimed in the app. The camper gets a code, and staff check it and mark it as used.
 
+### Report camels
+
+Campers who see camels can report roughly how many there were, and whether there was litter nearby. Sightings appear on everyone's map for 14 days, fading as they get older, and a red ring marks those seen near litter. Positions are rounded, so the map never shows exactly where someone is camping. One phone can report camels at the same place only once an hour, so the same camels aren't counted over and over.
+
 ### For organisers
 
 Everything is run from a staff dashboard in the browser, and changes reach every phone without releasing a new version of the app:
@@ -65,6 +69,7 @@ Everything is run from a staff dashboard in the browser, and changes reach every
 - **Decide unclear scans** by looking at the photos and the AI's answer.
 - **Choose where the app works** by drawing areas on the map.
 - **Manage stations and bins**, and print their QR codes.
+- **See where camels and litter meet** on one map, and add or delete sightings.
 - **Set the rewards**, what unlocks them, and how long campers must stay before scanning.
 
 ## What makes it different
@@ -80,7 +85,7 @@ Everything is run from a staff dashboard in the browser, and changes reach every
 - **No accounts.** The app never asks for a name, email or phone number. Each phone gets a random ID.
 - **People are blurred on the phone** before any photo is sent. The detection can miss someone, so campers are asked to scan with nobody in view.
 - **Photos don't stay.** They are sent to an AI provider to be checked, and deleted from our server once there is a decision. Photos waiting for staff are kept for 7 days at most.
-- **Location** is used to show what is nearby, and is saved with refills, check-ins, scans and status reports.
+- **Location** is used to show what is nearby, and is saved with refills, check-ins, scans, status reports and camel sightings. Other campers see camel sightings only rounded to about 250 metres.
 
 ## Project status
 
@@ -110,8 +115,8 @@ Then open http://localhost:5173. The badge next to the logo shows the current mo
 
 | Mode | What to try |
 | --- | --- |
-| **Production preview** | What campers see: the map, refills, check-in and rewards. The app opens in this mode. |
+| **Production preview** | What campers see: the map, refills, check-in, camel sightings and rewards. The app opens in this mode. |
 | **Dev mode** | Under **Refill**, simulate scanning a station's code. Under **Leave clean**, check in, choose a scene such as "A little litter" or "Hazy / unclear", and start a simulated scan to see its result. |
-| **Staff dashboard** | Decide the "Hazy / unclear" scan in **Reviews**, add a station, or draw an area on the map and set its rewards. |
+| **Staff dashboard** | Decide the "Hazy / unclear" scan in **Reviews**, add a station or a camel sighting, or draw an area on the map and set its rewards. |
 
 The online version's dev mode and staff dashboard are protected by passwords. For access, contact the DuneKeeper team.
