@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { CAMEL_GLYPH, type Glyph } from '../map/poiIcons';
 
 /** A layer's picture as SVG, in the current text colour. */
@@ -22,13 +23,17 @@ export function GlyphBadge({ glyph, color, size = 30 }: { glyph: Glyph; color: s
   );
 }
 
-/** A magnifying glass with a camel in its lens: "report camels you've spotted". */
-export function CamelSpotIcon({ size = 32 }: { size?: number }) {
+/** An eye with a camel cut out of its solid iris: "camels seen here". */
+export function CamelSeenIcon({ size = 44 }: { size?: number }) {
+  const cutOut = useId();
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
-      <circle cx="10.2" cy="10.2" r="7.2" fill="none" stroke="currentColor" strokeWidth="1.9" />
-      <path d="M15.4 15.4 21 21" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-      <path d={CAMEL_GLYPH.d} fill="currentColor" transform="translate(3.6 3.9) scale(0.52)" />
+      <mask id={cutOut} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="#fff" />
+        <path d={CAMEL_GLYPH.d} fill="#000" transform="translate(5.22 5.6) scale(0.53)" />
+      </mask>
+      <path d="M1.2 12C4 6.6 7.7 3.9 12 3.9S20 6.6 22.8 12C20 17.4 16.3 20.1 12 20.1S4 17.4 1.2 12Z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="6.5" fill="currentColor" mask={`url(#${cutOut})`} />
     </svg>
   );
 }

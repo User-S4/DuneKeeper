@@ -12,7 +12,8 @@ const KEY = 'theme';
 /** The top bar's colour, for the browser's own bars. */
 const BAR_COLOR: Record<Theme, string> = { light: '#f4f1ec', dark: '#0e0c0a' };
 
-const system = window.matchMedia('(prefers-color-scheme: dark)');
+// Absent outside a browser (unit tests).
+const system = typeof window === 'undefined' ? null : window.matchMedia('(prefers-color-scheme: dark)');
 const listeners = new Set<() => void>();
 
 const parse = (v: string | null): Theme | null => (v === 'light' || v === 'dark' ? v : null);
@@ -21,7 +22,7 @@ let picked: Theme | null = parse(readLocal(KEY));
 
 const chosen = () => picked;
 
-const systemTheme = (): Theme => (system.matches ? 'dark' : 'light');
+const systemTheme = (): Theme => (system?.matches ? 'dark' : 'light');
 
 export function currentTheme(): Theme {
   return chosen() ?? systemTheme();
@@ -37,7 +38,7 @@ export function applyTheme(): void {
   for (const l of listeners) l();
 }
 
-system.addEventListener('change', applyTheme);
+system?.addEventListener('change', applyTheme);
 
 export function toggleTheme(): void {
   const next: Theme = currentTheme() === 'dark' ? 'light' : 'dark';

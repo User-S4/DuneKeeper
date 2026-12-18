@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 import { pointInArea, type AdminArea, type AdminState, type LngLat } from '@app/shared';
 import { ApiError, STAFF_TOKEN_KEY, adminApi, staffApi, type ReviewItem, type StaffStats } from '../api/client';
 import { localized } from '../i18n';
+import { forgetPassword, passwordExpired, savePassword } from '../lib/passwords';
 import { readLocal, writeLocal } from '../lib/storage';
 import { useRuntime } from '../profile/RuntimeContext';
 import { AreasTab, testAreaName } from '../staff/AreasTab';
@@ -13,6 +14,7 @@ import { PointsTab } from '../staff/PointsTab';
 import { ReviewQueue } from '../staff/ReviewQueue';
 import { RewardsTab } from '../staff/RewardsTab';
 import { SettingsTab } from '../staff/SettingsTab';
+import { Tile } from '../staff/shared';
 
 const TABS = ['overview', 'review', 'points', 'camels', 'rewards', 'areas', 'settings'] as const;
 type Tab = (typeof TABS)[number];
@@ -61,6 +63,23 @@ export function StaffPage() {
   }, []);
   useEffect(() => checkAuth(false), [checkAuth]);
 
+  // The password lasts 6 hours (lib/passwords.ts); after that the dashboard asks for it again.
+  useEffect(() => {
+    if (auth !== 'ok') return;
+    const check = () => {
+      if (!passwordExpired(STAFF_TOKEN_KEY)) return;
+      forgetPassword(STAFF_TOKEN_KEY);
+      checkAuth(false);
+    };
+    const timer = window.setInterval(check, 60_000);
+    const onShow = () => document.visibilityState === 'visible' && check();
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [auth, checkAuth]);
+
   const reload = useCallback(async () => setState(await adminApi.state()), []);
   useEffect(() => {
     if (auth === 'ok') reload().catch(fail);
@@ -82,7 +101,8 @@ export function StaffPage() {
     const failed = (e: unknown) => current() && fail(e);
     setError(null);
     if (!areaId) return;
-    if (tab === 'overview') staffApi.stats(areaId).then((r) => current() && setStats(r)).catch(failed);
+    // Overview, Reviews and Rewards show numbers from the area's statistics.
+    if (tab === 'overview' || tab === 'review' || tab === 'rewards') staffApi.stats(areaId).then((r) => current() && setStats(r)).catch(failed);
     if (tab === 'review') staffApi.review(areaId).then((r) => current() && setReview(r.items)).catch(failed);
   }, [areaId, tab, fail]);
   useEffect(() => {
@@ -112,7 +132,7 @@ export function StaffPage() {
           className="inline-form"
           onSubmit={(e) => {
             e.preventDefault();
-            writeLocal(STAFF_TOKEN_KEY, tokenInput.trim());
+            savePassword(STAFF_TOKEN_KEY, tokenInput.trim());
             setTokenInput('');
             checkAuth(true);
           }}
@@ -197,6 +217,14 @@ export function StaffPage() {
         {!section && !error && <p className="muted">{t('status.loading')}</p>}
 
         {tab === 'overview' && stats && <OverviewTab stats={stats} />}
+        {tab === 'review' && stats && (
+          <div className="tiles">
+            <Tile icon="review" label={t('staff.kpi.review')} value={stats.totals.submissions.needs_review ?? 0} lang={i18n.language} />
+            <Tile icon="cleanup" label={t('staff.kpi.cleanup')} value={stats.totals.submissions.needs_cleanup ?? 0} lang={i18n.language} />
+            <Tile icon="litter" label={t('staff.kpi.litter')} value={stats.totals.litterItemsFound} lang={i18n.language} />
+            <Tile icon="checkins" label={t('staff.kpi.checkins')} value={stats.totals.checkins} lang={i18n.language} />
+          </div>
+        )}
         {tab === 'review' && review && (
           <ReviewQueue
             items={review}
@@ -208,6 +236,11 @@ export function StaffPage() {
         )}
         {section && section.state.areas.length > 0 && tab === 'points' && <PointsTab {...section} />}
         {section && section.state.areas.length > 0 && tab === 'camels' && <CamelsTab {...section} />}
+        {tab === 'rewards' && stats && section && section.state.areas.length > 0 && (
+          <div className="tiles">
+            <Tile icon="redeemed" label={t('staff.kpi.redeemed')} value={stats.totals.claimsRedeemed} sub={`/ ${stats.totals.claims.toLocaleString(i18n.language)}`} lang={i18n.language} />
+          </div>
+        )}
         {section && section.state.areas.length > 0 && tab === 'rewards' && <RewardsTab key={areaId} {...section} />}
         {section && tab === 'areas' && <AreasTab {...section} onSelect={pick} from={params.get('from')} onFromDone={() => params.has('from') && setParams({ tab: 'areas' }, { replace: true })} />}
         {section && tab === 'settings' && <SettingsTab {...section} openPhotoTest={asked === 'lab'} />}

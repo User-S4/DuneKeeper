@@ -19,8 +19,10 @@ export const DEVICE = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
 export const DEVICE_2 = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d';
 /** Requests from the helpers below carry this, so they may use dev mode. Pass `{ [DEV_TOKEN_HEADER]: '' }` for a camper's phone. */
 export const DEV_TOKEN = 'test-dev-password';
-export const DEMO_CENTER: [number, number] = [-4.012, 31.135];
-export const REFILL_A: [number, number] = [-4.021, 31.148];
+export const DEMO_CENTER: [number, number] = [53.7, 23.47];
+export const REFILL_A: [number, number] = [53.69159, 23.483];
+/** A point this many metres east of the demo area's centre. */
+export const eastOfCenter = (metres: number): [number, number] => [DEMO_CENTER[0] + metres / (111_195 * Math.cos((DEMO_CENTER[1] * Math.PI) / 180)), DEMO_CENTER[1]];
 
 /** A throwaway private "live" pack for profile filtering tests. */
 export function makePrivatePackDir(): string {

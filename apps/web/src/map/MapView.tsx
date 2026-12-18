@@ -7,7 +7,8 @@ import { pointInArea, type CamelSighting, type LngLat, type PoiType, type PoiVie
 import type { Fix } from '../location/sources';
 import { CAMEL_LAYER, addCamelLayer, camelFeatures, drawCamelIcons } from './camelIcons';
 import { POI_ICON_SIZE, drawPoiIcons, poiIconId } from './poiIcons';
-import { DEFAULT_STYLE_URL, POI_ORDER } from './poiStyle';
+import { POI_ORDER } from './poiStyle';
+import { useMapStyleUrl } from './mapStyle';
 
 interface Props {
   region: RegionView | null;
@@ -75,15 +76,19 @@ export function MapView(props: Props) {
     map.easeTo({ center: at(hit) as LngLat, zoom: zoom + 0.5 });
   }
 
-  // Create the map once.
+  // Light or dark basemap, following the app. The map is rebuilt on a switch, where it was.
+  const styleUrl = useMapStyleUrl(region?.styleUrl);
+  const view = useRef<{ center: maplibregl.LngLatLike; zoom: number; bearing: number } | null>(null);
+
+  // Create the map once, and again in the other style when the app switches between light and dark.
   useEffect(() => {
     if (!containerRef.current) return;
-    const styleUrl = region?.styleUrl ?? DEFAULT_STYLE_URL;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: styleUrl,
-      center: region?.center ?? [0, 20],
-      zoom: region?.defaultZoom ?? 2,
+      center: view.current?.center ?? region?.center ?? [0, 20],
+      zoom: view.current?.zoom ?? region?.defaultZoom ?? 2,
+      bearing: view.current?.bearing ?? 0,
       attributionControl: { compact: true },
     });
     mapRef.current = map;
@@ -154,14 +159,16 @@ export function MapView(props: Props) {
     return () => {
       window.clearTimeout(credits);
       window.removeEventListener('online', onOnline);
+      view.current = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing() };
       ready.current = false;
+      pinRef.current?.remove();
       map.remove();
       mapRef.current = null;
       pinRef.current = null;
     };
-    // The map is created once; later prop changes are applied by the effects below.
+    // Rebuilt only for a new style; other prop changes are applied by the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [styleUrl]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [region, pois, fix, visibleTypes, camels, camelDays]);
@@ -209,7 +216,7 @@ export function MapView(props: Props) {
       });
       pinRef.current = pin.setLngLat([pinLng, pinLat]).addTo(map);
     } else pinRef.current.setLngLat([pinLng, pinLat]);
-  }, [pinLng, pinLat]);
+  }, [pinLng, pinLat, styleUrl]);
 
   // Bring the pin into view when it was placed by GPS or typed, above the form that covers the lower half.
   const showPin = placing?.show;

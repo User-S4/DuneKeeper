@@ -75,14 +75,18 @@ function draw(type: PoiType): ImageData | null {
 
 export const poiIconId = (type: PoiType) => `poi-icon-${type}`;
 
-/** Draws each marker the first time the map asks for it. Call once per map. */
+/**
+ * Draws the markers as soon as the map has a style. Call once per map, before its layers are added:
+ * the map holds back every marker whose picture it doesn't have until its own icon file has
+ * downloaded, which can take long on a weak signal.
+ */
 export function drawPoiIcons(map: maplibregl.Map): void {
-  map.on('styleimagemissing', ({ id }) => {
-    const m = /^poi-icon-(.+)$/.exec(id);
-    const type = m?.[1] as PoiType | undefined;
-    if (!type || !(type in POI_GLYPHS) || map.hasImage(id)) return;
-    const image = draw(type);
-    if (image) map.addImage(id, image, { pixelRatio: image.width / SIZE });
+  map.on('style.load', () => {
+    for (const type of Object.keys(POI_GLYPHS) as PoiType[]) {
+      const id = poiIconId(type);
+      const image = map.hasImage(id) ? null : draw(type);
+      if (image) map.addImage(id, image, { pixelRatio: image.width / SIZE });
+    }
   });
 }
 

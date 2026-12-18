@@ -118,7 +118,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
   // The password may have been changed on the server since it was entered here.
   useEffect(() => {
-    if (!devMode) return;
+    if (!devMode || devSettings.needsPassword()) return; // run out: dev/settings.ts handles it
     api.devOptions().catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 401) devSettings.lock();
     });

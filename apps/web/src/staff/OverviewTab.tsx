@@ -4,6 +4,7 @@ import type { StaffStats } from '../api/client';
 import { localized } from '../i18n';
 import { DailyColumns } from './DailyColumns';
 import { HotspotMap } from './HotspotMap';
+import { Tile } from './shared';
 
 /** Totals, trends, litter hotspots and the state of each point in one area. */
 export function OverviewTab({ stats }: { stats: StaffStats }) {
@@ -11,15 +12,11 @@ export function OverviewTab({ stats }: { stats: StaffStats }) {
   const lang = i18n.language;
   return (
     <>
-      <div className="tiles">
-        <Tile label={t('staff.kpi.bottles')} value={stats.totals.bottlesSaved} lang={lang} />
-        <Tile label={t('staff.kpi.verified')} value={stats.totals.verifiedCampsites} lang={lang} />
-        <Tile label={t('staff.kpi.cleanup')} value={stats.totals.submissions.needs_cleanup ?? 0} lang={lang} />
-        <Tile label={t('staff.kpi.review')} value={stats.totals.submissions.needs_review ?? 0} lang={lang} />
-        <Tile label={t('staff.kpi.litter')} value={stats.totals.litterItemsFound} lang={lang} />
-        <Tile label={t('staff.kpi.reports')} value={stats.totals.reports} lang={lang} />
-        <Tile label={t('staff.kpi.checkins')} value={stats.totals.checkins} lang={lang} />
-        <Tile label={t('staff.kpi.redeemed')} value={stats.totals.claimsRedeemed} sub={`/ ${stats.totals.claims.toLocaleString(lang)}`} lang={lang} />
+      {/* The main numbers; the rest are on their own tabs (Reviews, Rewards). */}
+      <div className="tiles tiles-main">
+        <Tile icon="bottles" label={t('staff.kpi.bottles')} value={stats.totals.bottlesSaved} lang={lang} />
+        <Tile icon="verified" label={t('staff.kpi.verified')} value={stats.totals.verifiedCampsites} lang={lang} />
+        <Tile icon="reports" label={t('staff.kpi.reports')} value={stats.totals.reports} lang={lang} />
       </div>
 
       <div className="viz-grid-2">
@@ -81,17 +78,5 @@ export function OverviewTab({ stats }: { stats: StaffStats }) {
         </table>
       </section>
     </>
-  );
-}
-
-function Tile({ label, value, sub, lang }: { label: string; value: number; sub?: string; lang: string }) {
-  return (
-    <div className="tile">
-      <span className="tile-value">
-        {value.toLocaleString(lang)}
-        {sub && <span className="tile-sub"> {sub}</span>}
-      </span>
-      <span className="tile-label">{label}</span>
-    </div>
   );
 }

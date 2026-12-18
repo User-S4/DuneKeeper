@@ -3,9 +3,10 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '../map/maplibreWorker';
+import { bboxOfArea } from '@app/shared';
 import type { StaffStats } from '../api/client';
 import { addCamelLayer, camelFeatures, drawCamelIcons } from '../map/camelIcons';
-import { DEFAULT_STYLE_URL } from '../map/poiStyle';
+import { useMapStyleUrl } from '../map/mapStyle';
 
 /** Single-hue sequential ramp (light → dark blue). Zero density is transparent. */
 const HEAT_RAMP: maplibregl.ExpressionSpecification = [
@@ -30,6 +31,7 @@ export function HotspotMap({ stats, label }: { stats: StaffStats; label: string 
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loaded = useRef(false);
+  const styleUrl = useMapStyleUrl();
 
   const data: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
@@ -38,19 +40,25 @@ export function HotspotMap({ stats, label }: { stats: StaffStats; label: string 
 
   const camels = camelFeatures(stats.camels.sightings, stats.camels.days);
 
+  const latestData = useRef({ data, camels });
+  latestData.current = { data, camels };
+
   useEffect(() => {
     if (!ref.current) return;
     const map = new maplibregl.Map({
       container: ref.current,
-      style: DEFAULT_STYLE_URL,
-      center: stats.region.center,
-      zoom: stats.region.defaultZoom,
+      style: styleUrl,
+      // The whole area, so nothing counted above the map is out of sight.
+      bounds: bboxOfArea(stats.region.boundary) as [number, number, number, number],
+      fitBoundsOptions: { padding: 20 },
       attributionControl: { compact: true },
     });
     mapRef.current = map;
     drawCamelIcons(map);
-    map.on('load', () => {
+    // Before the background tiles arrive, so our own markers never wait for them.
+    map.on('style.load', () => {
       map.addSource('boundary', { type: 'geojson', data: { type: 'Feature', geometry: stats.region.boundary, properties: {} } });
+      const { data, camels } = latestData.current;
       map.addLayer({ id: 'boundary', type: 'line', source: 'boundary', paint: { 'line-color': '#b4652a', 'line-width': 2, 'line-dasharray': [2, 2] } });
       map.addSource('hot', { type: 'geojson', data });
       map.addLayer({
@@ -79,9 +87,9 @@ export function HotspotMap({ stats, label }: { stats: StaffStats; label: string 
       loaded.current = false;
       map.remove();
     };
-    // Recreate only when the region changes; data updates are applied below.
+    // Recreate only for another region or the light/dark map; data updates are applied below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stats.region.id]);
+  }, [stats.region.id, styleUrl]);
 
   useEffect(() => {
     const map = mapRef.current;

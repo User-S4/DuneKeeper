@@ -183,3 +183,13 @@ describe('camels in the dashboard', () => {
     expect((await t.db.select().from(schema.camelSightings).all()).map((r) => r.regionId)).toEqual([id]);
   });
 });
+
+describe('demo area camels', () => {
+  it('shows the example sightings from the demo area file, recent enough to stay on the map', async () => {
+    const t = makeTestApp('sim');
+    const camels = (await json(await get(t, '/api/regions/demo-dunes/camels'))).camels as Array<{ id: string; seenAt: string }>;
+    const demo = camels.filter((c) => c.id.startsWith('demo-'));
+    expect(demo.length).toBe(5);
+    for (const c of demo) expect(Date.now() - new Date(c.seenAt).getTime()).toBeLessThan(14 * 86_400_000);
+  });
+});

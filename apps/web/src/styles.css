@@ -812,18 +812,20 @@ button {
   transform: scale(0.92);
 }
 
+/* The round map buttons, one above the other at the left. They keep that side in Arabic too, clear
+   of the map's info button at the bottom right. */
 .fab-stack {
+  direction: ltr;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 10px;
-  margin-inline-start: auto;
 }
 
-.bottom-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+/* The map's credits open towards the buttons: they wrap beside them instead of running underneath. */
+.map-page .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  box-sizing: border-box;
+  max-width: calc(100vw - 100px);
 }
 
 .row {
@@ -940,13 +942,16 @@ button {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
 }
 
+/* Dark: a clearly lighter pill, so the choice stands out on dark glass too. */
 :root[data-theme='dark'] .seg button[aria-pressed='true'] {
-  background: #4a443d;
+  background: #6a6259;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .seg button[aria-pressed='true'] {
-    background: #4a443d;
+    background: #6a6259;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.35), inset 0 0.5px 0 rgb(255 255 255 / 0.18);
   }
 }
 
@@ -1508,23 +1513,55 @@ button {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-  margin-block: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-block: 4px 16px;
+}
+
+/* A lone tile (Rewards) stays tile-sized instead of filling the row. */
+.tiles:has(> .tile:only-child) {
+  grid-template-columns: minmax(190px, 260px);
+}
+
+.tile-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Overview: the three main numbers, side by side on a wide screen. */
+.tiles-main {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
 .tile {
   background: var(--surface);
   border-radius: var(--radius);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'icon value' 'icon label';
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 0;
   box-shadow: var(--shadow-soft);
 }
 
+.tile-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
 .tile-value {
-  font-size: 1.8rem;
+  grid-area: value;
+  font-size: 1.7rem;
+  line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -1537,12 +1574,19 @@ button {
 }
 
 .tile-label {
+  grid-area: label;
   color: var(--muted);
   font-size: 0.82rem;
 }
 
+.tile:not(:has(.tile-icon)) {
+  grid-template-columns: 1fr;
+  grid-template-areas: 'value' 'label';
+}
+
 .viz-grid-2 {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 12px;
 }
@@ -1569,6 +1613,10 @@ button {
   margin: 0 0 6px;
   font-size: 0.82rem;
   color: var(--muted);
+}
+
+.viz-legend-empty {
+  min-height: 1.4em;
 }
 
 .viz-legend li {
@@ -1645,11 +1693,69 @@ button {
   z-index: 2;
 }
 
+/* "Show as table": a small tinted pill that opens a compact table under the chart. */
+.viz-table {
+  margin-block-start: 10px;
+}
+
 .viz-table summary {
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px 4px 12px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text);
   font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.viz-table summary::-webkit-details-marker {
+  display: none;
+}
+
+.viz-table summary .chevron {
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.viz-table[open] summary .chevron {
+  transform: rotate(-90deg);
+}
+
+.viz-table-icon {
   color: var(--muted);
-  margin-block-start: 6px;
+}
+
+.viz-table-scroll {
+  margin-block-start: 10px;
+  max-height: 264px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  border: 0.5px solid var(--separator);
+}
+
+.viz-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--surface-2);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.viz-table td {
+  text-align: end;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.viz-table td.zero {
+  color: var(--muted);
+  opacity: 0.6;
 }
 
 .viz-table table,
@@ -1657,7 +1763,6 @@ button {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
-  margin-block-start: 6px;
 }
 
 .viz-table th,
@@ -1665,9 +1770,32 @@ button {
 .table th,
 .table td {
   text-align: start;
-  padding: 4px 6px;
-  border-block-end: 1px solid var(--border);
+  padding: 8px 12px;
+  border-block-end: 0.5px solid var(--separator);
   font-variant-numeric: tabular-nums;
+}
+
+.viz-table tbody tr:last-child > *,
+.table tbody tr:last-child > * {
+  border-block-end: none;
+}
+
+.viz-table thead th,
+.table thead th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.viz-table tbody th {
+  font-weight: 500;
+}
+
+.viz-table td,
+.viz-table thead th:not(:first-child) {
+  text-align: end;
 }
 
 .hotspot-map {
@@ -1680,6 +1808,26 @@ button {
   list-style: none;
   padding: 0;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* An empty list, as a card rather than a loose line of text. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-state .tile-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
 }
 
 .hidden-row {
@@ -2656,4 +2804,19 @@ button.row-button:disabled {
 .mode-picker .inline-form,
 .mode-picker .banner {
   text-align: start;
+}
+
+/* Point sheet: directions in the phone's maps app. */
+.directions-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-block: 4px 10px;
+  text-decoration: none;
+}
+
+[dir='rtl'] .directions-btn svg {
+  transform: scaleX(-1);
 }

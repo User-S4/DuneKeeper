@@ -72,6 +72,8 @@ export interface StaffCamelSighting extends Omit<CamelSighting, 'waiting'> {
   byStaff: boolean;
   /** Reported in dev mode: campers don't see it. */
   tester: boolean;
+  /** An example from a demo area's file: shown, but cannot be deleted. */
+  demo?: boolean;
 }
 
 const DAY_MS = 86_400_000;

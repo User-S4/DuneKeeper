@@ -8,7 +8,7 @@ DuneKeeper is an offline-first progressive web app (PWA) with a small API. Deplo
 
 | Part | Built with |
 |---|---|
-| Web app | React, Vite, a Workbox service worker, MapLibre with OpenFreeMap maps, i18next (Arabic and English) |
+| Web app | React, Vite, a Workbox service worker, MapLibre with OpenFreeMap maps (light and dark styles), i18next (Arabic and English) |
 | On the phone | MediaPipe person detection for blurring, jsQR for scanning codes, the browser's camera, GPS and motion sensors |
 | API | Hono, Zod, Drizzle |
 | AI vision | Google Gemini, Anthropic Claude or OpenAI, with an optional second provider as backup |
@@ -21,7 +21,7 @@ apps/api             API: worker.ts for Cloudflare (D1), index.ts for local Node
 apps/api/migrations  D1 schema, kept in step with src/db/schema.ts by a test
 packages/shared      Types, schemas, server profiles, dev settings, scan engine, geo helpers
 packages/vlm         AI instructions and providers: mock, anthropic, openai, gemini
-regions/             Built-in areas: synthetic demo data only
+regions/             Built-in areas: synthetic demo data only (an example area in Al Dhafra)
 regions.private/     Area files with real data, for local use (gitignored)
 scripts/             Phone tunnel and the private-word check
 ```
@@ -50,7 +50,7 @@ To try it on a phone, set `APP_PROFILE=field`, an AI provider with its key, `STA
 | `field` | Testing on phones | Real | Service areas; dev mode works everywhere | Mock allowed |
 | `production` | Campers | Real | Service areas only | Real model required |
 
-On `sim` and `field`, the app opens in **Production - User** (production preview), which follows the same rules campers get. **Developer** (dev mode) adds adjustable settings and test tools. **Production - Admin/Staff** opens the staff dashboard. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. A `production` server has neither.
+On `sim` and `field`, the app opens in **Production - User** (production preview), which follows the same rules campers get (on `sim`, the location stays simulated). **Developer** (dev mode) adds adjustable settings and test tools. **Production - Admin/Staff** opens the staff dashboard. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. The app asks for it again after 6 hours, and the same goes for the staff password (`STAFF_TOKEN`). A `production` server has neither.
 
 Points added and status reports sent in dev mode are shown only to testers and staff. Rewards earned in dev mode are always tests.
 
@@ -80,7 +80,7 @@ A **service area** is a boundary with its own refill and scan limits and its own
 
 - **Dashboard areas** are drawn on the map in `/staff` and stored in the database. Use these for real places: they never reach the repository.
 - **Temporary test areas** appear on a `field` server when someone uses dev mode outside every area. Production preview doesn't use them unless the dashboard allows it. The dashboard can turn them into a named area.
-- **Area files** (`region.json`, schema in `packages/shared/src/region.ts`) are built in. `regions/` holds only the demo area. Files in `regions.private/` load only on a local server, because the Cloudflare build never sees gitignored files. The API refuses a file marked `"private": true` from any other folder.
+- **Area files** (`region.json`, schema in `packages/shared/src/region.ts`) are built in. `regions/` holds only the demo area, in Al Dhafra near Madinat Zayed. Its points are illustrative, and its example camel sightings (`camels`, with `daysAgo`) are shown as recent on every request instead of being stored, so they never age off the map. Files in `regions.private/` load only on a local server, because the Cloudflare build never sees gitignored files. The API refuses a file marked `"private": true` from any other folder.
 
 **Stations** accept a printed QR code (`/r/<code>`, which any phone camera can open), a short number, and any other code staff add. A refill counts only near the station, after a wait and within a daily limit.
 
@@ -124,7 +124,7 @@ The code is in `apps/api/src/verification/`.
 
 With signal, the phone saves the app, every service area with its stations and camel sightings, the map nearby and around the three nearest areas, and the files for blurring people. The app then says it is ready to work without signal.
 
-Offline, it works out its area by itself. Check-ins, refills, scans, status reports, camel sightings and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Claiming a reward needs signal.
+Offline, it works out its area by itself. Check-ins, refills, scans, status reports, camel sightings and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Anything recorded in dev mode waits if the password has run out, and is sent once it is entered again. Claiming a reward needs signal.
 
 The code is in `apps/web/src/lib/offline.ts`, `map/offlineMap.ts` and `sync/outbox.ts`.
 
@@ -132,8 +132,8 @@ The code is in `apps/web/src/lib/offline.ts`, `map/offlineMap.ts` and `sync/outb
 
 - **Photos:** people are blurred before upload. Photos go to the configured AI provider, so check its data terms before a public launch, especially on a free plan. They are deleted from the database after the decision; photos waiting for staff are kept for 7 days at most, 72 hours by default on a test server.
 - **Identity:** no accounts. Each phone has a random ID, and dev mode uses a separate one.
-- **Map:** tiles come from OpenFreeMap, so it sees which parts of the map a phone loads.
-- **Passwords:** the staff and dev passwords are checked on the server and kept on the device after sign-in. Anyone with `STAFF_TOKEN` can change the whole app, so make it long and random.
+- **Map:** tiles come from OpenFreeMap, so it sees which parts of the map a phone loads. The dark map uses the same tiles. **Directions** open Apple Maps or Google Maps with the station's position only.
+- **Passwords:** the staff and dev passwords are checked on the server and kept on the device for 6 hours after sign-in. Anyone with `STAFF_TOKEN` can change the whole app, so make it long and random.
 - **Secrets and real places** stay out of the repository: `.env`, `regions.private/`, `private-docs/`, `docs/`, `eval-data/` and `data/` are gitignored, and `npm run check:leaks` looks for private words.
 
 ## Known limits

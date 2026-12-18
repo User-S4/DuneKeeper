@@ -7,6 +7,7 @@ import type { Fix } from '../location/sources';
 import { POI_GLYPHS } from '../map/poiIcons';
 import { POI_COLORS } from '../map/poiStyle';
 import { GlyphBadge } from './PoiIcon';
+import { directionsUrl } from '../lib/directions';
 import { ReportForm } from './ReportForm';
 
 interface Props {
@@ -48,6 +49,14 @@ export function PoiSheet({ poi, regionId, fix, onClose }: Props) {
       {poi.operator && <p className="muted">{t('poi.operator', { name: poi.operator })}</p>}
       {poi.source === 'community' && <p className="muted">{t('poi.community')}</p>}
       {poi.notes && <p>{localized(poi.notes, lang)}</p>}
+
+      {/* Opens the phone's maps app, with directions from where it is now. */}
+      <a className="btn directions-btn" href={directionsUrl(poi.location)} target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M12 2.8 20.6 12 12 21.2 3.4 12Z M9 13.5V11h5.2M12.4 8.6 14.6 11l-2.2 2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+        {t('poi.directions')}
+      </a>
 
       {reporting ? (
         <ReportForm poi={poi} regionId={regionId} fix={fix} onDone={() => setReporting(false)} />

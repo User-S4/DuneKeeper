@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Chevron } from '../components/Chevron';
 
 export interface Series {
   key: string;
@@ -50,16 +51,16 @@ export function DailyColumns({ title, rows, series, lang, tableLabel }: Props) {
   return (
     <figure className="viz">
       <figcaption className="viz-title">{title}</figcaption>
-      {series.length > 1 && (
-        <ul className="viz-legend">
-          {series.map((s) => (
+      {/* One series needs no legend, but keeps its row: charts side by side then line up exactly. */}
+      <ul className={`viz-legend ${series.length > 1 ? '' : 'viz-legend-empty'}`} aria-hidden={series.length > 1 ? undefined : true}>
+        {series.length > 1 &&
+          series.map((s) => (
             <li key={s.key}>
               <span className="viz-swatch" style={{ background: s.color }} aria-hidden />
               {s.label}
             </li>
           ))}
-        </ul>
-      )}
+      </ul>
       <div className="viz-plot">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} preserveAspectRatio="none">
           {ticks.map((tk) => (
@@ -97,7 +98,8 @@ export function DailyColumns({ title, rows, series, lang, tableLabel }: Props) {
                     {totals[i]!.toLocaleString(lang)}
                   </text>
                 )}
-                {(i === 0 || i === rows.length - 1 || i % 4 === 0) && (
+                {/* Every fourth day, counted back from today, so the last labels never run into each other. */}
+                {(rows.length - 1 - i) % 4 === 0 && (
                   <text x={cx} y={H - 8} textAnchor="middle" className="viz-axis">
                     {fmtDay(r.date)}
                   </text>
@@ -130,29 +132,42 @@ export function DailyColumns({ title, rows, series, lang, tableLabel }: Props) {
         )}
       </div>
       <details className="viz-table">
-        <summary>{tableLabel}</summary>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col" />
-              {series.map((s) => (
-                <th key={s.key} scope="col">
-                  {s.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.date}>
-                <th scope="row">{fmtDay(r.date)}</th>
+        <summary>
+          <svg className="viz-table-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path d="M4 5.5h16v13H4zM4 10h16M4 14.5h16M10 5.5v13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+          {tableLabel}
+          <Chevron />
+        </summary>
+        <div className="viz-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" />
                 {series.map((s) => (
-                  <td key={s.key}>{Number(r[s.key] ?? 0).toLocaleString(lang)}</td>
+                  <th key={s.key} scope="col">
+                    {s.label}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.date}>
+                  <th scope="row">{fmtDay(r.date)}</th>
+                  {series.map((s) => {
+                    const v = Number(r[s.key] ?? 0);
+                    return (
+                      <td key={s.key} className={v ? undefined : 'zero'}>
+                        {v.toLocaleString(lang)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </figure>
   );

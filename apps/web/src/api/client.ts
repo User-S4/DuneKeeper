@@ -1,6 +1,7 @@
 import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type AdminPoint, type AdminPointInput, type AdminSettings, type AdminSettingsInput, type AdminState, type AreaInput, type Brand, type CamelSighting, type DevLock, type DevOptions, type DevSettings, type LabAnalyzeInput, type LabProviderOption, type LabResult, type LngLat, type MySummary, type PoiView, type ProfileSettings, type PublicSettings, type RegionView, type StaffCamelInput, type StaffCamelSighting, type VisionProviderId } from '@app/shared';
 import { devSettings } from '../dev/settings';
-import { getDeviceId, readLocal } from '../lib/storage';
+import { getDeviceId } from '../lib/storage';
+import { readPassword } from '../lib/passwords';
 
 const BASE = import.meta.env.VITE_API_BASE ?? '';
 
@@ -116,7 +117,7 @@ export const api = {
 export const STAFF_TOKEN_KEY = 'staff-token';
 
 function staffRequest<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
-  const token = readLocal(STAFF_TOKEN_KEY);
+  const token = readPassword(STAFF_TOKEN_KEY);
   return request<T>(`/api/staff${path}`, { ...init, headers: token ? { authorization: `Bearer ${token}` } : {} }, timeoutMs);
 }
 
@@ -127,6 +128,8 @@ export const staffApi = {
   labProviders: () => staffRequest<{ providers: LabProviderOption[] }>('/lab/providers'),
   labAnalyze: (input: LabAnalyzeInput) => staffRequest<LabResult>('/lab/analyze', { method: 'POST', body: JSON.stringify(input) }, LAB_TIMEOUT_MS),
   authCheck: () => staffRequest<{ ok: boolean; open: boolean }>('/auth-check'),
+  /** Checks a password before it is saved (the mode screen). */
+  checkToken: (token: string) => request<{ ok: boolean; open: boolean }>('/api/staff/auth-check', { headers: token ? { authorization: `Bearer ${token}` } : {} }),
   stats: (regionId: string) => staffRequest<StaffStats>(`/${encodeURIComponent(regionId)}/stats`),
   review: (regionId: string) => staffRequest<{ items: ReviewItem[] }>(`/${encodeURIComponent(regionId)}/review`),
   decide: (id: string, decision: 'approve' | 'needs_cleanup' | 'reject', note?: string) =>

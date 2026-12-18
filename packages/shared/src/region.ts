@@ -80,6 +80,21 @@ export const RegionPackSchema = z.object({
   rules: RegionRulesSchema.default(RegionRulesSchema.parse({})),
   pois: z.array(PoiSchema).default([]),
   rewards: z.array(RewardSchema).default([]),
+  /**
+   * Demo packs only: example camel sightings, shown as if seen `daysAgo` days before now, so they never
+   * age off the map. Not stored, and not counted as camper reports.
+   */
+  camels: z
+    .array(
+      z.object({
+        id: z.string().regex(/^demo-[a-z0-9-]+$/),
+        herd: z.enum(['1', '2-5', '6-10', '10+']),
+        nearLitter: z.enum(['yes', 'no', 'unsure']).optional(),
+        location: LngLatSchema,
+        daysAgo: z.number().nonnegative(),
+      }),
+    )
+    .default([]),
 });
 export type RegionPack = z.infer<typeof RegionPackSchema>;
 

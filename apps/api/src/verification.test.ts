@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PROFILES, type FrameAnalysis, type FrameResult } from '@app/shared';
 import { VisionOutputError, type VisionProvider } from '@app/vlm';
 import { schema } from './db';
-import { DEMO_CENTER, checkIn, get, json, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
+import { DEMO_CENTER, checkIn, eastOfCenter, get, json, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
 import { aggregate } from './verification/aggregate';
 import { evaluateRules, type RuleInput } from './verification/rules';
 
@@ -143,7 +143,7 @@ describe('rules', () => {
       id: 'r',
       kind: 'live',
       name: { en: 'r' },
-      boundary: { type: 'Polygon', coordinates: [[[-5, 30], [-3, 30], [-3, 32], [-5, 32], [-5, 30]]] },
+      boundary: { type: 'Polygon', coordinates: [[[53, 23], [54.5, 23], [54.5, 24.5], [53, 24.5], [53, 23]]] },
       center: DEMO_CENTER,
       defaultZoom: 12,
       rules: { campsiteGeofenceMeters: 200, refillGeofenceMeters: 75, refillCooldownMinutes: 30, dailyRefillCap: 8 },
@@ -181,10 +181,10 @@ describe('rules', () => {
 
   it('rejects captures mostly away from the check-in and reviews partial drift', () => {
     const far = base();
-    far.frames = far.frames.map((f) => ({ ...f, location: [-4.0, 31.135] as [number, number] }));
+    far.frames = far.frames.map((f) => ({ ...f, location: eastOfCenter(1143) }));
     expect(failed(far)).toContain('campsite_geofence:reject');
     const partial = base();
-    partial.frames[0] = { ...partial.frames[0]!, location: [-4.0, 31.135] };
+    partial.frames[0] = { ...partial.frames[0]!, location: eastOfCenter(1143) };
     expect(failed(partial)).toContain('campsite_geofence:review');
   });
 
@@ -192,7 +192,7 @@ describe('rules', () => {
     // An indoor check-in at ±131 m, then frames that read ~300 m away: the distance can't be trusted.
     const i = base();
     i.checkin = { ...i.checkin!, accuracy: 131 };
-    i.frames = i.frames.map((f) => ({ ...f, location: [-4.0088, 31.135] as [number, number], accuracy: 20 }));
+    i.frames = i.frames.map((f) => ({ ...f, location: eastOfCenter(305), accuracy: 20 }));
     expect(failed(i)).toContain('campsite_geofence:review');
     expect(failed(i)).not.toContain('campsite_geofence:reject');
   });
@@ -201,7 +201,7 @@ describe('rules', () => {
     // ~257 m away: beyond 200 m + 20 m frame credit, but within it once the check-in's ±45 m is added.
     const i = base();
     i.checkin = { ...i.checkin!, accuracy: 45 };
-    i.frames = i.frames.map((f) => ({ ...f, location: [-4.0093, 31.135] as [number, number], accuracy: 20 }));
+    i.frames = i.frames.map((f) => ({ ...f, location: eastOfCenter(257), accuracy: 20 }));
     expect(failed(i).some((c) => c.startsWith('campsite_geofence'))).toBe(false);
   });
 

@@ -3,44 +3,43 @@
   "version": 1,
   "kind": "demo",
   "private": false,
-  "name": { "en": "Demo Dunes (simulated)", "ar": "كثبان تجريبية (محاكاة)" },
-  "center": [-4.012, 31.135],
+  "name": {"en": "Al Dhafra Demo Dunes (simulated)", "ar": "كثبان الظفرة التجريبية (محاكاة)"},
+  "center": [53.7, 23.47],
   "defaultZoom": 12,
   "boundary": {
     "type": "Polygon",
-    "coordinates": [[[-4.09, 31.02], [-3.93, 31.02], [-3.93, 31.24], [-4.09, 31.24], [-4.09, 31.02]]]
+    "coordinates": [[[53.62713, 23.355], [53.77661, 23.355], [53.77661, 23.575], [53.62713, 23.575], [53.62713, 23.355]]]
   },
-  "rules": {
-    "campsiteGeofenceMeters": 200,
-    "refillGeofenceMeters": 75,
-    "refillCooldownMinutes": 30,
-    "dailyRefillCap": 8
-  },
+  "rules": {"campsiteGeofenceMeters": 200, "refillGeofenceMeters": 75, "refillCooldownMinutes": 30, "dailyRefillCap": 8},
   "pois": [
-    { "id": "refill-a", "type": "refill_station", "name": { "en": "Refill Point A", "ar": "نقطة تعبئة أ" }, "location": [-4.021, 31.148], "operator": "Demo sponsor", "qrToken": "demo-refill-a" },
-    { "id": "refill-b", "type": "refill_station", "name": { "en": "Refill Point B", "ar": "نقطة تعبئة ب" }, "location": [-3.998, 31.121], "operator": "Demo sponsor", "qrToken": "demo-refill-b" },
-    { "id": "refill-c", "type": "refill_station", "name": { "en": "Refill Point C", "ar": "نقطة تعبئة ج" }, "location": [-4.041, 31.102], "operator": "Demo municipality", "qrToken": "demo-refill-c" },
-    { "id": "refill-d", "type": "refill_station", "name": { "en": "Refill Point D", "ar": "نقطة تعبئة د" }, "location": [-3.972, 31.176], "operator": "Demo sponsor", "qrToken": "demo-refill-d" },
-
-    { "id": "bin-1", "type": "bin", "name": { "en": "Bin 1", "ar": "حاوية ١" }, "location": [-4.015, 31.141] },
-    { "id": "bin-2", "type": "bin", "name": { "en": "Bin 2", "ar": "حاوية ٢" }, "location": [-4.004, 31.129] },
-    { "id": "bin-3", "type": "bin", "name": { "en": "Bin 3", "ar": "حاوية ٣" }, "location": [-4.032, 31.118] },
-    { "id": "bin-4", "type": "bin", "name": { "en": "Bin 4", "ar": "حاوية ٤" }, "location": [-3.985, 31.158] },
-    { "id": "bin-5", "type": "bin", "name": { "en": "Bin 5", "ar": "حاوية ٥" }, "location": [-4.052, 31.137] },
-    { "id": "bin-6", "type": "bin", "name": { "en": "Bin 6", "ar": "حاوية ٦" }, "location": [-3.961, 31.112] },
-
-    { "id": "recycle-1", "type": "recycling_bin", "name": { "en": "Recycling 1", "ar": "إعادة تدوير ١" }, "location": [-4.019, 31.152] },
-    { "id": "recycle-2", "type": "recycling_bin", "name": { "en": "Recycling 2", "ar": "إعادة تدوير ٢" }, "location": [-3.995, 31.117] },
-    { "id": "recycle-3", "type": "recycling_bin", "name": { "en": "Recycling 3", "ar": "إعادة تدوير ٣" }, "location": [-3.976, 31.171] },
-
-    { "id": "dropoff-north", "type": "dropoff", "name": { "en": "North Exit Drop-off", "ar": "نقطة التسليم الشمالية" }, "location": [-4.008, 31.198], "notes": { "en": "On the main exit track", "ar": "على مسار الخروج الرئيسي" } },
-    { "id": "dropoff-west", "type": "dropoff", "name": { "en": "West Exit Drop-off", "ar": "نقطة التسليم الغربية" }, "location": [-4.071, 31.124], "notes": { "en": "Before the paved road", "ar": "قبل الطريق المعبّد" } },
-    { "id": "dropoff-east", "type": "dropoff", "name": { "en": "East Exit Drop-off", "ar": "نقطة التسليم الشرقية" }, "location": [-3.944, 31.141] }
+    {"id": "refill-a", "type": "refill_station", "name": {"en": "Refill Point A", "ar": "نقطة تعبئة أ"}, "location": [53.69159, 23.483], "operator": "Demo sponsor", "qrToken": "demo-refill-a"},
+    {"id": "refill-b", "type": "refill_station", "name": {"en": "Refill Point B", "ar": "نقطة تعبئة ب"}, "location": [53.71308, 23.456], "operator": "Demo sponsor", "qrToken": "demo-refill-b"},
+    {"id": "refill-c", "type": "refill_station", "name": {"en": "Refill Point C", "ar": "نقطة تعبئة ج"}, "location": [53.67291, 23.437], "operator": "Demo municipality", "qrToken": "demo-refill-c"},
+    {"id": "refill-d", "type": "refill_station", "name": {"en": "Refill Point D", "ar": "نقطة تعبئة د"}, "location": [53.73737, 23.511], "operator": "Demo sponsor", "qrToken": "demo-refill-d"},
+    {"id": "bin-1", "type": "bin", "name": {"en": "Bin 1", "ar": "حاوية ١"}, "location": [53.6972, 23.476]},
+    {"id": "bin-2", "type": "bin", "name": {"en": "Bin 2", "ar": "حاوية ٢"}, "location": [53.70747, 23.464]},
+    {"id": "bin-3", "type": "bin", "name": {"en": "Bin 3", "ar": "حاوية ٣"}, "location": [53.68132, 23.453]},
+    {"id": "bin-4", "type": "bin", "name": {"en": "Bin 4", "ar": "حاوية ٤"}, "location": [53.72522, 23.493]},
+    {"id": "bin-5", "type": "bin", "name": {"en": "Bin 5", "ar": "حاوية ٥"}, "location": [53.66263, 23.472]},
+    {"id": "bin-6", "type": "bin", "name": {"en": "Bin 6", "ar": "حاوية ٦"}, "location": [53.74765, 23.447]},
+    {"id": "recycle-1", "type": "recycling_bin", "name": {"en": "Recycling 1", "ar": "إعادة تدوير ١"}, "location": [53.69346, 23.487]},
+    {"id": "recycle-2", "type": "recycling_bin", "name": {"en": "Recycling 2", "ar": "إعادة تدوير ٢"}, "location": [53.71588, 23.452]},
+    {"id": "recycle-3", "type": "recycling_bin", "name": {"en": "Recycling 3", "ar": "إعادة تدوير ٣"}, "location": [53.73363, 23.506]},
+    {"id": "dropoff-north", "type": "dropoff", "name": {"en": "North Exit Drop-off", "ar": "نقطة التسليم الشمالية"}, "location": [53.70374, 23.533], "notes": {"en": "On the track back to Madinat Zayed", "ar": "على المسار المؤدي إلى مدينة زايد"}},
+    {"id": "dropoff-west", "type": "dropoff", "name": {"en": "West Exit Drop-off", "ar": "نقطة التسليم الغربية"}, "location": [53.64488, 23.459], "notes": {"en": "Before the paved road", "ar": "قبل الطريق المعبّد"}},
+    {"id": "dropoff-east", "type": "dropoff", "name": {"en": "East Exit Drop-off", "ar": "نقطة التسليم الشرقية"}, "location": [53.76353, 23.476]}
   ],
   "rewards": [
-    { "id": "badge-first-refill", "kind": "badge", "title": { "en": "First Refill", "ar": "أول تعبئة" }, "cost": { "bottlesSaved": 1, "cleanCampsites": 0 } },
-    { "id": "badge-camel-guardian", "kind": "badge", "title": { "en": "Camel Guardian", "ar": "حارس الإبل" }, "cost": { "bottlesSaved": 0, "cleanCampsites": 1 } },
-    { "id": "raffle-entry", "kind": "raffle_entry", "title": { "en": "Prize draw entry", "ar": "دخول السحب" }, "description": { "en": "One entry per verified clean campsite", "ar": "دخول واحد لكل موقع تخييم نظيف موثّق" }, "cost": { "bottlesSaved": 0, "cleanCampsites": 1 } },
-    { "id": "voucher-food-10", "kind": "voucher", "title": { "en": "10% off at a partner food truck", "ar": "خصم ١٠٪ لدى عربة طعام شريكة" }, "partner": "Demo food truck", "cost": { "bottlesSaved": 5, "cleanCampsites": 1 } }
+    {"id": "badge-first-refill", "kind": "badge", "title": {"en": "First Refill", "ar": "أول تعبئة"}, "cost": {"bottlesSaved": 1, "cleanCampsites": 0}},
+    {"id": "badge-camel-guardian", "kind": "badge", "title": {"en": "Camel Guardian", "ar": "حارس الإبل"}, "cost": {"bottlesSaved": 0, "cleanCampsites": 1}},
+    {"id": "raffle-entry", "kind": "raffle_entry", "title": {"en": "Prize draw entry", "ar": "دخول السحب"}, "description": {"en": "One entry per verified clean campsite", "ar": "دخول واحد لكل موقع تخييم نظيف موثّق"}, "cost": {"bottlesSaved": 0, "cleanCampsites": 1}},
+    {"id": "voucher-food-10", "kind": "voucher", "title": {"en": "10% off at a partner food truck", "ar": "خصم ١٠٪ لدى عربة طعام شريكة"}, "partner": "Demo food truck", "cost": {"bottlesSaved": 5, "cleanCampsites": 1}}
+  ],
+  "camels": [
+    {"id": "demo-camels-1", "herd": "6-10", "location": [53.68318, 23.505], "daysAgo": 0.2},
+    {"id": "demo-camels-2", "herd": "2-5", "nearLitter": "yes", "location": [53.70747, 23.466], "daysAgo": 1},
+    {"id": "demo-camels-3", "herd": "1", "location": [53.74858, 23.525], "daysAgo": 3},
+    {"id": "demo-camels-4", "herd": "10+", "nearLitter": "no", "location": [53.65516, 23.415], "daysAgo": 6},
+    {"id": "demo-camels-5", "herd": "2-5", "location": [53.75792, 23.395], "daysAgo": 10}
   ]
 }

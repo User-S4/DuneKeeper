@@ -1,5 +1,6 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { schema, type Db } from '../db';
+import { setDemoCamels } from './camels';
 import {
   RegionPackSchema,
   bboxOfArea,
@@ -109,6 +110,7 @@ export class RegionRegistry {
       return false;
     }
     this.packs.set(pack.id, { pack, bbox: bboxOfArea(pack.boundary) });
+    if (pack.kind === 'demo') setDemoCamels(pack.id, pack.camels);
     return true;
   }
 

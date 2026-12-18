@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useOutletContext } from 'react-router';
 import type { DevOptions, DevSettings, ModelChoice, SceneMode } from '@app/shared';
 import type { Place } from '../App';
-import { ApiError, api } from '../api/client';
+import { ApiError, STAFF_TOKEN_KEY, api, staffApi } from '../api/client';
+import { readPassword, savePassword } from '../lib/passwords';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { NumberSetting, Row, Seg } from '../components/controls';
 import { DebugPanel } from '../components/DebugPanel';
@@ -29,37 +30,94 @@ function ModeIcon({ d }: { d: string }) {
   );
 }
 
-/** Test servers: switch between production preview, dev mode (with its password) and the staff dashboard. */
+/** Test servers: switch between production preview, the staff dashboard and dev mode, each with its password. */
 export function ModePicker() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { config } = useRuntime();
   const { place } = useOutletContext<{ place: Place }>();
   const lock = config?.devLock ?? 'password';
-  const [asking, setAsking] = useState(false);
+  /** The tile whose password is being asked for. */
+  const [asking, setAsking] = useState<'dev' | 'staff' | null>(null);
   const [password, setPassword] = useState('');
-  const [state, setState] = useState<'idle' | 'checking' | 'wrong' | 'offline'>('idle');
+  const [state, setState] = useState<'idle' | 'checking' | 'wrong' | 'offline' | 'disabled'>('idle');
 
+  const ask = (which: 'dev' | 'staff' | null) => {
+    setAsking(which);
+    setPassword('');
+    setState('idle');
+  };
   const open = (mode: 'dev' | 'preview') => {
     devSettings.setMode(mode);
     navigate(mode === 'dev' ? '/dev' : '/');
   };
-  // A password the server accepted before is kept; if it has changed since, the app goes back to preview.
-  const pickDev = () => (lock === 'open' || (lock === 'password' && devSettings.token()) ? open('dev') : setAsking(true));
-
-  async function unlock() {
+  // A password the server accepted is kept for 6 hours (lib/passwords.ts); after that it is asked again.
+  const pickDev = () => (lock === 'open' || (lock === 'password' && devSettings.token()) ? open('dev') : ask('dev'));
+  // A saved password that still works, or a server that needs none, opens the dashboard straight away.
+  async function pickStaff() {
+    ask('staff');
     setState('checking');
     try {
-      await api.checkDevToken(password.trim());
-      devSettings.unlock(password.trim());
-      open('dev');
+      await staffApi.checkToken(readPassword(STAFF_TOKEN_KEY));
+      navigate('/staff');
     } catch (e) {
-      setState(e instanceof ApiError ? 'wrong' : 'offline');
+      setState(!(e instanceof ApiError) ? 'offline' : e.status === 503 ? 'disabled' : 'idle');
+    }
+  }
+
+  async function unlock() {
+    const value = password.trim();
+    setState('checking');
+    try {
+      if (asking === 'staff') {
+        await staffApi.checkToken(value);
+        savePassword(STAFF_TOKEN_KEY, value);
+        navigate('/staff');
+      } else {
+        await api.checkDevToken(value);
+        devSettings.unlock(value);
+        open('dev');
+      }
+    } catch (e) {
+      // Only a 401 is about the password; anything else is the server or the connection.
+      setState(!(e instanceof ApiError) ? 'offline' : e.status === 401 ? 'wrong' : e.status === 503 && asking === 'staff' ? 'disabled' : 'offline');
     }
   }
 
   if (config && !config.devAllowed) return <Navigate to="/" replace />;
-  const card = (p: Place) => ({ className: `mode-option ${place === p ? 'current' : ''}`, 'aria-current': place === p ? ('true' as const) : undefined });
+  // The tile being opened is the one outlined, until another is picked.
+  const selected = asking ?? place;
+  const card = (p: Place) => ({ className: `mode-option ${selected === p ? 'current' : ''}`, 'aria-current': place === p ? ('true' as const) : undefined });
+
+  const form = (which: 'dev' | 'staff') =>
+    asking === which && (
+      <>
+        {which === 'dev' && lock === 'unset' && <p className="banner rounded">{t('dev.unset')}</p>}
+        {state === 'disabled' && <p className="banner rounded">{t('staff.disabled')}</p>}
+        {!(which === 'dev' && lock === 'unset') && state !== 'disabled' && !(which === 'staff' && state === 'checking' && !password) && (
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void unlock();
+            }}
+          >
+            <label className="field grow">
+              <span>{t(which === 'dev' ? 'dev.password' : 'staff.token')}</span>
+              <input type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <button className="btn primary" type="submit" disabled={!password.trim() || state === 'checking'}>
+              {t(which === 'dev' ? 'dev.unlock' : 'staff.signIn')}
+            </button>
+          </form>
+        )}
+        {(state === 'wrong' || state === 'offline') && (
+          <p className="banner banner-error rounded" role="alert">
+            {t(`dev.unlockError.${state}`)}
+          </p>
+        )}
+      </>
+    );
 
   return (
     <section className="page mode-picker">
@@ -68,37 +126,16 @@ export function ModePicker() {
         <ModeIcon d={MODE_ICONS.USER} />
         <strong>{t('dev.previewTitle')}</strong>
       </button>
-      <Link {...card('staff')} to="/staff">
+      <button {...card('staff')} onClick={() => void pickStaff()}>
         <ModeIcon d={MODE_ICONS.STAFF} />
         <strong>{t('dev.staffTitle')}</strong>
-      </Link>
+      </button>
+      {form('staff')}
       <button {...card('dev')} onClick={pickDev}>
         <ModeIcon d={MODE_ICONS.DEV} />
         <strong>{t('dev.devTitle')}</strong>
       </button>
-      {asking && lock === 'unset' && <p className="banner rounded">{t('dev.unset')}</p>}
-      {asking && lock !== 'unset' && (
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void unlock();
-          }}
-        >
-          <label className="field grow">
-            <span>{t('dev.password')}</span>
-            <input type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          <button className="btn primary" type="submit" disabled={!password.trim() || state === 'checking'}>
-            {t('dev.unlock')}
-          </button>
-        </form>
-      )}
-      {(state === 'wrong' || state === 'offline') && (
-        <p className="banner banner-error rounded" role="alert">
-          {t(`dev.unlockError.${state}`)}
-        </p>
-      )}
+      {form('dev')}
       <p className="muted small">{t('dev.pickHint')}</p>
     </section>
   );

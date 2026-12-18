@@ -2,6 +2,7 @@ import { bboxOfArea, destination, haversineMeters, pointInArea, type LngLat, typ
 import { readJson, writeLocal } from '../lib/storage';
 import { saveBlurFiles } from '../privacy/blur';
 import { DEFAULT_STYLE_URL } from './poiStyle';
+import { DARK_STYLE_URL } from './mapStyle';
 
 /**
  * Saves the map of an area for use without signal. It only requests the files; the service worker
@@ -62,6 +63,8 @@ async function saveMap(region: RegionView, at: LngLat): Promise<boolean> {
   if (done.includes(mark)) return true;
 
   const urls = tilesToSave(bboxOfArea(region.boundary), at).map(([z, x, y]) => template.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`));
+  // The dark map uses the same tiles and sprite; only its style file is needed besides.
+  if (!region.styleUrl && DARK_STYLE_URL) urls.push(DARK_STYLE_URL);
   if (typeof style.sprite === 'string') {
     const scale = window.devicePixelRatio > 1 ? '@2x' : '';
     urls.push(`${style.sprite}${scale}.json`, `${style.sprite}${scale}.png`);

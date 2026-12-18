@@ -85,11 +85,21 @@ export function addCamelLayer(map: maplibregl.Map, scale = 1): void {
   });
 }
 
-/** Draws each picture the first time the map asks for it. Call once per map. */
+/** Pictures drawn up front; bigger groups are rare, and drawn when the map asks for them. */
+const READY_COUNT = 20;
+
+/** Draws the pictures as soon as the map has a style (see drawPoiIcons for why). Call once per map, before its layers are added. */
 export function drawCamelIcons(map: maplibregl.Map): void {
+  const add = (count: number) => {
+    const id = `camel-${count}`;
+    const image = map.hasImage(id) ? null : draw(count);
+    if (image) map.addImage(id, image, { pixelRatio: image.width / SIZE });
+  };
+  map.on('style.load', () => {
+    for (let n = 1; n <= READY_COUNT; n++) add(n);
+  });
   map.on('styleimagemissing', ({ id }) => {
     const m = /^camel-(\d+)$/.exec(id);
-    const image = m && !map.hasImage(id) ? draw(Number(m[1])) : null;
-    if (image) map.addImage(id, image, { pixelRatio: image.width / SIZE });
+    if (m) add(Number(m[1]));
   });
 }

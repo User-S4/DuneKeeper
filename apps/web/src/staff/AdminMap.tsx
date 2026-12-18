@@ -6,7 +6,8 @@ import '../map/maplibreWorker';
 import { bboxOfArea, type AreaGeometry, type LngLat, type PoiType } from '@app/shared';
 import { CAMEL_COLOR } from '../map/camelIcons';
 import { drawPoiIcons, poiIconId } from '../map/poiIcons';
-import { DEFAULT_STYLE_URL, POI_COLORS } from '../map/poiStyle';
+import { POI_COLORS } from '../map/poiStyle';
+import { useMapStyleUrl } from '../map/mapStyle';
 
 export interface MapPoint {
   id: string;
@@ -43,6 +44,7 @@ export function AdminMap(props: Props) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const latest = useRef(props);
+  const styleUrl = useMapStyleUrl();
   latest.current = props;
 
   function draw() {
@@ -70,12 +72,13 @@ export function AdminMap(props: Props) {
 
   useEffect(() => {
     if (!ref.current) return;
-    const map = new maplibregl.Map({ container: ref.current, style: DEFAULT_STYLE_URL, center: [0, 20], zoom: 1.5, attributionControl: { compact: true } });
+    const map = new maplibregl.Map({ container: ref.current, style: styleUrl, center: [0, 20], zoom: 1.5, attributionControl: { compact: true } });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     drawPoiIcons(map);
     aim(false);
-    map.on('load', () => {
+    // Before the background tiles arrive, so our own markers never wait for them.
+    map.on('style.load', () => {
       for (const id of ['areas', 'points', 'corners', 'pin', 'me']) map.addSource(id, { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'area-fill', type: 'fill', source: 'areas', filter: ['==', ['get', 'current'], true], paint: { 'fill-color': '#b4652a', 'fill-opacity': 0.1 } });
       map.addLayer({ id: 'area-other', type: 'line', source: 'areas', filter: ['!=', ['get', 'current'], true], paint: { 'line-color': '#74675a', 'line-width': 1.5, 'line-dasharray': [2, 2] } });
@@ -109,9 +112,9 @@ export function AdminMap(props: Props) {
       mapRef.current = null;
       map.remove();
     };
-    // Created once; prop changes are applied by the effects below.
+    // Created once, and again for the light or dark map; prop changes are applied by the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [styleUrl]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [areas, points, pin, corners, me, props.onTap]);

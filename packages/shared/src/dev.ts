@@ -151,7 +151,8 @@ export function effectiveProfile(server: ProfileSettings, s: DevSettings | null 
     const prod = applyAdminSettings(PROFILES.production, admin);
     return {
       ...server,
-      location: 'device',
+      // Real GPS on every test server; a `sim` server keeps its simulated position, so the demo area works from any desk.
+      location: server.location,
       camera: 'device',
       allowMockVision: server.allowMockVision,
       allowCommunityPoiCreation: prod.allowCommunityPoiCreation,

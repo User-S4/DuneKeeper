@@ -7,7 +7,7 @@ import { CamelForm } from '../components/CamelForm';
 import { CamelSheet } from '../components/CamelSheet';
 import { PoiSheet } from '../components/PoiSheet';
 import { formatRelativeTime } from '../lib/format';
-import { CamelSpotIcon, GlyphIcon } from '../components/PoiIcon';
+import { CamelSeenIcon, GlyphIcon } from '../components/PoiIcon';
 import { CAMEL_BUTTON_COLOR, CAMEL_GLYPH, POI_GLYPHS } from '../map/poiIcons';
 import { MapView } from '../map/MapView';
 import { POI_COLORS, POI_ORDER } from '../map/poiStyle';
@@ -92,22 +92,21 @@ export function MapPage() {
   else if (selected && regionId) bottom = <PoiSheet poi={selected} regionId={regionId} fix={fix} onClose={() => select(null)} />;
   else
     bottom = (
-      <div className="bottom-row">
-        <div className="fab-stack">
-          {canAdd && (
-            <button className="fab-round" onClick={startAdding} aria-label={t('addPoint.button')} title={t('addPoint.button')}>
-              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-              </svg>
-            </button>
-          )}
-          {/* Dev mode adds camels through the + button, anywhere on the map. */}
-          {fix && regionId && !anywhere && (
-            <button className="fab-round" onClick={() => setSpotting(true)} aria-label={t('camel.button')} title={t('camel.button')}>
-              <CamelSpotIcon />
-            </button>
-          )}
-        </div>
+      // At the left, in Arabic too: the map's info button has the right corner.
+      <div className="fab-stack">
+        {/* Developer mode adds camels through the + button, anywhere on the map. */}
+        {fix && regionId && !anywhere && (
+          <button className="fab-round" onClick={() => setSpotting(true)} aria-label={t('camel.button')} title={t('camel.button')}>
+            <CamelSeenIcon />
+          </button>
+        )}
+        {canAdd && (
+          <button className="fab-round" onClick={startAdding} aria-label={t('addPoint.button')} title={t('addPoint.button')}>
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
       </div>
     );
 

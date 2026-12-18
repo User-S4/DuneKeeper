@@ -78,7 +78,11 @@ export function CamelsTab({ state, area, me }: SectionProps) {
               {s.byStaff && <span className="tag">{t('admin.camels.byStaff')}</span>}
               {s.tester && <span className="tag">{t('admin.points.tester')}</span>}
               {s.seenAt < since && <span className="tag">{t('admin.camels.old')}</span>}
-              <ConfirmButton label={t('admin.delete')} confirm={t('admin.camels.deleteConfirm')} disabled={busy || !state.canEdit} onConfirm={() => void run(() => adminApi.deleteCamels(area.id, s.id).then(load))} />
+              {s.demo ? (
+                <span className="tag">{t('admin.camels.demo')}</span>
+              ) : (
+                <ConfirmButton label={t('admin.delete')} confirm={t('admin.camels.deleteConfirm')} disabled={busy || !state.canEdit} onConfirm={() => void run(() => adminApi.deleteCamels(area.id, s.id).then(load))} />
+              )}
             </li>
           ))}
         </ul>

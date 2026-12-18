@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, encodeDevSettings, type DevSettings } from '@app/shared';
 import { MockVisionProvider, type FrameInput, type VisionProvider } from '@app/vlm';
-import { checkIn, get, json, makePrivatePackDir, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
+import { DEMO_CENTER, REFILL_A, checkIn, get, json, makePrivatePackDir, makeSubmission, makeTestApp, post, type TestApp } from './test-helpers';
 
 const base = '/api/regions/demo-dunes/submissions';
 const DEV: DevSettings = { mode: 'dev', camera: 'simulated' };
@@ -113,7 +113,7 @@ describe('dev mode password', () => {
     const sub = await json(await post(t, base, { ...makeSubmission(ci), dev: { ...DEV, locationChecks: false } }, undefined, { ...locked, ...devHeader }));
     expect((await result(t, sub.id)).reasons).toContain('check:checkin_age');
 
-    const point = { clientId: crypto.randomUUID(), type: 'bin', name: 'Bin', location: [-4.012, 31.135], createdAt: new Date().toISOString() };
+    const point = { clientId: crypto.randomUUID(), type: 'bin', name: 'Bin', location: DEMO_CENTER, createdAt: new Date().toISOString() };
     expect((await post(t, '/api/regions/demo-dunes/pois', point, undefined, { ...locked, ...devHeader })).status).toBe(403);
     expect((await post(t, '/api/regions/demo-dunes/pois', point, undefined, devHeader)).status).toBe(201);
   });
@@ -167,7 +167,7 @@ describe('points placed anywhere in dev mode', () => {
 
     // A status sent from dev mode about an official point stays with testers too.
     const demo = '/api/regions/demo-dunes';
-    const report = (water: string, headers: Record<string, string>) => post(t, `${demo}/reports`, { clientId: crypto.randomUUID(), poiId: 'refill-a', water, reportedAt: now, location: [-4.021, 31.148] }, undefined, headers);
+    const report = (water: string, headers: Record<string, string>) => post(t, `${demo}/reports`, { clientId: crypto.randomUUID(), poiId: 'refill-a', water, reportedAt: now, location: REFILL_A }, undefined, headers);
     const water = async (headers: Record<string, string>) => (await json(await get(t, `${demo}/pois`, undefined, headers))).pois.find((p: { id: string }) => p.id === 'refill-a').latestReport?.water;
     expect((await report('empty', dev)).status).toBe(201);
     expect([await water(camper), await water(dev)]).toEqual([undefined, 'empty']);
@@ -185,7 +185,7 @@ describe('points placed anywhere in dev mode', () => {
 
     const strict = { [DEV_SETTINGS_HEADER]: encodeDevSettings({ mode: 'dev', anywhere: false, refillLimits: true }) };
     expect((await refill([50, 50], strict)).reason).toBe('outside_station_geofence');
-    expect((await refill([-4.021, 31.148], strict)).reason).toBe('cooldown');
+    expect((await refill(REFILL_A, strict)).reason).toBe('cooldown');
   });
 
   it('gives only dev mode a test area, unless the dashboard switches them on', async () => {

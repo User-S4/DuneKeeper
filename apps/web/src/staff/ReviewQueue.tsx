@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { staffApi, type ReviewItem } from '../api/client';
 import { formatRelativeTime } from '../lib/format';
 import { reasonText } from '../pages/LeaveCleanPage';
+import { TileIcon } from './shared';
 
 export function ReviewQueue({ items, onDecided }: { items: ReviewItem[]; onDecided: () => void }) {
   const { t, i18n } = useTranslation();
@@ -19,7 +20,13 @@ export function ReviewQueue({ items, onDecided }: { items: ReviewItem[]; onDecid
     }
   }
 
-  if (items.length === 0) return <p className="muted">{t('staff.reviewEmpty')}</p>;
+  if (items.length === 0)
+    return (
+      <section className="card empty-state">
+        <TileIcon icon="verified" />
+        <p>{t('staff.reviewEmpty')}</p>
+      </section>
+    );
 
   return (
     <ul className="review-list">

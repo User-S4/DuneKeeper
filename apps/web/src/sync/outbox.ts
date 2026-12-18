@@ -35,6 +35,8 @@ const DB_NAME = 'outbox';
 const STORE = 'items';
 /** Errors that will never succeed on retry: the item is parked as failed for the user to see. */
 const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422]);
+/** Recorded in dev mode, whose password has run out since: waits until it is entered again. */
+const NEEDS_PASSWORD = 'dev_password';
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const PERIODIC_MS = 30_000;
@@ -141,6 +143,9 @@ class Outbox {
       if (document.visibilityState === 'visible') void this.sync();
     });
     window.setInterval(() => void this.sync(), PERIODIC_MS);
+    devSettings.subscribe(() => {
+      if (this.items.some((i) => i.lastError === NEEDS_PASSWORD) && !devSettings.needsPassword()) void this.sync();
+    });
   }
 
   subscribe(fn: Listener): () => void {
@@ -248,6 +253,11 @@ class Outbox {
   private async drain(): Promise<boolean> {
     for (const item of await all()) {
       if (item.state !== 'pending') continue;
+      // Sent without the password, the server would judge it by production rules and could refuse it for good.
+      if (item.dev?.mode === 'dev' && devSettings.needsPassword()) {
+        if (item.lastError !== NEEDS_PASSWORD) await put({ ...item, lastError: NEEDS_PASSWORD });
+        continue;
+      }
       try {
         const response =
           item.kind === 'submission'
