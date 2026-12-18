@@ -2,6 +2,8 @@
 
 **Refill, leave it clean, keep the camels safe.**
 
+**[Watch the demo video](https://drive.google.com/drive/folders/1yCIv5xWeLLTN3OZtDA4UMAH3Dv1OnK_F?usp=sharing)**
+
 DuneKeeper is a mobile web app for people camping in the desert. It helps campers avoid single-use plastic, prove that their campsite is clean before they leave, and earn rewards for doing it.
 
 For setup, architecture and everything else technical, see [README_technical.md](README_technical.md).
@@ -137,6 +139,8 @@ Still to do before a public launch:
 You can explore the whole app on your own computer, including the test settings and the staff dashboard. No password or API key is needed. It runs in a demo area in the Al Dhafra desert, near Madinat Zayed, with example stations, bins and camel sightings, and a simulated location, camera and AI. Nothing you do affects the online version.
 
 **This differs from the online version**, which uses your phone's real location and camera and a real AI model, and works only inside the service areas set by staff. On your own computer, the location is simulated so you can try the app from anywhere. Scans are simulated in Developer mode.
+
+**Want to try it on a phone?** Watch the [demo video](https://drive.google.com/drive/folders/1yCIv5xWeLLTN3OZtDA4UMAH3Dv1OnK_F?usp=sharing) first to see how it works there.
 
 You need [Node.js](https://nodejs.org) 22.12 or newer. In a copy of this repository, run:
 
