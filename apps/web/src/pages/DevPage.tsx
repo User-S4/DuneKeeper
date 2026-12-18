@@ -6,9 +6,28 @@ import type { Place } from '../App';
 import { ApiError, api } from '../api/client';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { NumberSetting, Row, Seg } from '../components/controls';
+import { DebugPanel } from '../components/DebugPanel';
 import { PageHeader } from '../components/PageHeader';
+import { Chevron } from '../components/Chevron';
 import { useRuntime } from '../profile/RuntimeContext';
 import { blurPeople } from '../privacy/blur';
+
+/** Mode screen icons: a person, the dashboard, code brackets. */
+const MODE_ICONS = {
+  USER: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.8-3.6 3.8-6 7.5-6s6.7 2.4 7.5 6',
+  STAFF: 'M4 4.5h6.5v7H4zM13.5 4.5H20v4h-6.5zM13.5 11.5H20v8h-6.5zM4 14.5h6.5v5H4z',
+  DEV: 'M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 5l-3 14',
+};
+
+function ModeIcon({ d }: { d: string }) {
+  return (
+    <span className="mode-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="24" height="24">
+        <path d={d} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
 
 /** Test servers: switch between production preview, dev mode (with its password) and the staff dashboard. */
 export function ModePicker() {
@@ -44,14 +63,18 @@ export function ModePicker() {
 
   return (
     <section className="page mode-picker">
-      <h1>{t('dev.pickTitle')}</h1>
+      <h1 className="visually-hidden">{t('dev.pickTitle')}</h1>
       <button {...card('preview')} onClick={() => open('preview')}>
+        <ModeIcon d={MODE_ICONS.USER} />
         <strong>{t('dev.previewTitle')}</strong>
-        <span>{t('dev.previewDesc')}</span>
       </button>
+      <Link {...card('staff')} to="/staff">
+        <ModeIcon d={MODE_ICONS.STAFF} />
+        <strong>{t('dev.staffTitle')}</strong>
+      </Link>
       <button {...card('dev')} onClick={pickDev}>
+        <ModeIcon d={MODE_ICONS.DEV} />
         <strong>{t('dev.devTitle')}</strong>
-        <span>{t('dev.devDesc')}</span>
       </button>
       {asking && lock === 'unset' && <p className="banner rounded">{t('dev.unset')}</p>}
       {asking && lock !== 'unset' && (
@@ -76,10 +99,6 @@ export function ModePicker() {
           {t(`dev.unlockError.${state}`)}
         </p>
       )}
-      <Link {...card('staff')} to="/staff">
-        <strong>{t('dev.staffTitle')}</strong>
-        <span>{t('dev.staffDesc')}</span>
-      </Link>
       <p className="muted small">{t('dev.pickHint')}</p>
     </section>
   );
@@ -128,7 +147,6 @@ export function ModelSelect({ options, value, fallback, allowNone, onChange }: {
 /** Dev mode, main screen: the settings changed most often. */
 export function DevPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { config } = useRuntime();
   const s = useDevSettings();
   const { options, error } = useDevOptions();
@@ -221,17 +239,16 @@ export function DevPage() {
         </Row>
       </div>
 
+      <DebugPanel />
+
       <Link className="card dev-link" to="/dev/advanced">
         <strong>{t('dev.advanced')}</strong>
-        <span aria-hidden="true">›</span>
+        <Chevron />
       </Link>
 
       <div className="row">
         <button className="btn ghost" onClick={() => devSettings.reset()}>
           {t('dev.reset')}
-        </button>
-        <button className="btn" onClick={() => navigate('/mode')}>
-          {t('dev.switchMode')}
         </button>
       </div>
     </section>

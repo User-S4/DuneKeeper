@@ -6,7 +6,8 @@ import './maplibreWorker';
 import { pointInArea, type CamelSighting, type LngLat, type PoiType, type PoiView, type RegionView } from '@app/shared';
 import type { Fix } from '../location/sources';
 import { CAMEL_LAYER, addCamelLayer, camelFeatures, drawCamelIcons } from './camelIcons';
-import { DEFAULT_STYLE_URL, POI_COLORS, POI_ORDER } from './poiStyle';
+import { POI_ICON_SIZE, drawPoiIcons, poiIconId } from './poiIcons';
+import { DEFAULT_STYLE_URL, POI_ORDER } from './poiStyle';
 
 interface Props {
   region: RegionView | null;
@@ -88,6 +89,7 @@ export function MapView(props: Props) {
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
     drawCamelIcons(map);
+    drawPoiIcons(map);
 
     // The map credits open over the bottom buttons; fold them away once they have been readable for a while.
     const credits = window.setTimeout(() => containerRef.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), CREDITS_MS);
@@ -115,15 +117,10 @@ export function MapView(props: Props) {
       for (const type of POI_ORDER) {
         map.addLayer({
           id: `poi-${type}`,
-          type: 'circle',
+          type: 'symbol',
           source: 'pois',
           filter: ['==', ['get', 'type'], type],
-          paint: {
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 10],
-            'circle-color': POI_COLORS[type],
-            'circle-stroke-color': '#ffffff',
-            'circle-stroke-width': 2,
-          },
+          layout: { 'icon-image': poiIconId(type), 'icon-size': POI_ICON_SIZE, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
         });
       }
       map.addLayer({ id: 'me-accuracy', type: 'circle', source: 'me', paint: { 'circle-radius': 18, 'circle-color': '#6d4bd1', 'circle-opacity': 0.15 } });

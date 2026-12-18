@@ -7,10 +7,13 @@ import { QrScanner } from '../components/QrScanner';
 import { localized } from '../i18n';
 import { codeFrom, parseImport } from '../lib/coords';
 import { parseStationToken } from '../lib/qr';
+import { GlyphBadge } from '../components/PoiIcon';
+import { POI_GLYPHS } from '../map/poiIcons';
 import { POI_COLORS } from '../map/poiStyle';
 import { AdminMap } from './AdminMap';
 import { StationCodes } from './StationCodes';
 import { ErrorNote, NameFields, PositionField, nameDraft, useAction, type SectionProps } from './shared';
+import { Chevron } from '../components/Chevron';
 
 /** Whether campers at a position can use the app there: some area covers it, whichever one the point was made in. */
 const usableAt = (state: AdminState, pt: LngLat) => state.testAreasOn || state.areas.some((a) => a.active && a.source !== 'test' && pointInArea(pt, a.boundary));
@@ -120,9 +123,7 @@ export function PointsTab({ state, area, me }: SectionProps) {
                 <PointLine p={p} lang={lang} />
               </button>
               {!usableAt(state, p.location) && <span className="tag tag-warn">{t('admin.points.outside')}</span>}
-              <span className="chevron" aria-hidden="true">
-                ›
-              </span>
+              <Chevron />
             </li>
           ))}
         </ul>
@@ -176,7 +177,7 @@ function PointLine({ p, lang }: { p: AdminPoint; lang: string }) {
   return (
     <>
       <strong>
-        <span className="type-dot inline" style={{ background: POI_COLORS[p.type] }} aria-hidden />
+        <GlyphBadge glyph={POI_GLYPHS[p.type]} color={POI_COLORS[p.type]} size={22} />
         {localized(p.name, lang)}
       </strong>
       <span className="muted small">

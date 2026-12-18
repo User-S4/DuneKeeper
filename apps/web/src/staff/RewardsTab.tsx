@@ -8,6 +8,7 @@ import { localized } from '../i18n';
 import { areaInput } from './AreasTab';
 import { PRESET_CONDITIONS, STARTER_REWARDS, presetOf } from './rewardPresets';
 import { ErrorNote, NameFields, nameDraft, useAction, type SectionProps } from './shared';
+import { Chevron } from '../components/Chevron';
 
 /** Redeem codes, and choose what campers can earn in an area. */
 export function RewardsTab({ state, area, reload }: SectionProps) {
@@ -80,9 +81,7 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
                 </span>
               </button>
               {editable && (
-                <span className="chevron" aria-hidden="true">
-                  ›
-                </span>
+                <Chevron />
               )}
             </li>
           ))}

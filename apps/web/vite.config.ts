@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import brand from '../../packages/shared/src/brand.json' with { type: 'json' };
 
@@ -34,9 +34,40 @@ function copyMediapipeRuntime() {
 
 copyMediapipeRuntime();
 
+/**
+ * The dev server has no offline copy (devOptions below), but a browser that once opened a production
+ * build on the same address (npm run serve) keeps the old app's service worker, which goes on
+ * serving that old copy. The browser checks /sw.js for updates; in dev it gets this one instead,
+ * which removes the saved copy of the app, unregisters itself and reloads the page from the dev server.
+ * Saved map tiles, the face-blur files and the app's own data on the phone are kept.
+ */
+const DEV_CLEAR_SERVICE_WORKER = `
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith('workbox-precache')) await caches.delete(name);
+    await self.registration.unregister();
+    for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url);
+  })());
+});
+`;
+
+const devClearOfflineCopy: Plugin = {
+  name: 'dev-clear-offline-copy',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use('/sw.js', (_req, res) => {
+      res.setHeader('Content-Type', 'text/javascript');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(DEV_CLEAR_SERVICE_WORKER);
+    });
+  },
+};
+
 export default defineConfig({
   plugins: [
     react(),
+    devClearOfflineCopy,
     {
       // Keep the brand in one place (brand.json) rather than hard-coding it in index.html.
       name: 'brand-html',
@@ -44,7 +75,7 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['favicon-64.png', 'apple-touch-icon.png'],
       manifest: {
         name: brand.name,
         short_name: brand.shortName,
@@ -54,11 +85,15 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
-        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
       },
       workbox: {
         // .mjs so the map's worker file is cached for offline use too.
-        globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}', 'logo-*.png', 'favicon-64.png'],
         // The face-blur runtime is large: cached on first use (below) instead of on install.
         globIgnores: ['mediapipe/**'],
         navigateFallback: '/index.html',

@@ -13,7 +13,9 @@ import { RefillLanding, RefillPage } from './pages/RefillPage';
 import { RewardsPage } from './pages/RewardsPage';
 import { StaffPage } from './pages/StaffPage';
 import { RuntimeProvider } from './profile/RuntimeContext';
+import { applyTheme } from './lib/theme';
 
+applyTheme();
 registerSW({ immediate: true });
 // Server data is kept by the app itself now (lib/offline.ts); drop the copy older versions made.
 if ('caches' in window) void caches.delete('api-data');

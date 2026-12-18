@@ -1,11 +1,14 @@
 import type { PoiType } from '@app/shared';
 
-/** Marker colours per layer. Chosen to stay distinct on the light basemap and for common colour-vision deficiencies. */
+/**
+ * Marker colours per layer: muted, earthy tones that sit quietly on the map yet stay distinct
+ * (also by their icon, so colour is never the only cue). White icons on them stay above 4.5:1.
+ */
 export const POI_COLORS: Record<PoiType, string> = {
-  refill_station: '#1f6fb2',
-  bin: '#6b5544',
-  recycling_bin: '#2a8a4a',
-  dropoff: '#c2410c',
+  refill_station: '#4a7396',
+  bin: '#73665b',
+  recycling_bin: '#55785f',
+  dropoff: '#9a6a4c',
 };
 
 export const POI_ORDER: PoiType[] = ['refill_station', 'bin', 'recycling_bin', 'dropoff'];

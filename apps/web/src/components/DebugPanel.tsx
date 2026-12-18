@@ -1,20 +1,19 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { Chevron } from './Chevron';
 import { localized } from '../i18n';
 import { useRuntime } from '../profile/RuntimeContext';
 
-/** Shown in sim and field profiles only. Collapsed by default so it never hides the map. */
+/** Developer settings: what the app currently knows about the phone, for checking things in the field. */
 export function DebugPanel() {
   const { t, i18n } = useTranslation();
   const { config, fix, resolution, offlineReady, simMoveTo } = useRuntime();
-  const [open, setOpen] = useState(false);
-  if (!config?.profile.debugPanel) return null;
+  if (!config) return null;
 
   return (
-    <details className="debug" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>{t('debug.title')}</summary>
-      {simMoveTo && <p className="muted">{t('debug.tapToMove')}</p>}
+    <div className="card debug">
+      <h2>{t('debug.title')}</h2>
+      {simMoveTo && <p className="muted small">{t('debug.tapToMove')}</p>}
       <dl>
         <dt>{t('debug.position')}</dt>
         <dd dir="ltr">{fix ? `${fix.position[1].toFixed(5)}, ${fix.position[0].toFixed(5)}${fix.simulated ? ' (sim)' : ''}` : '-'}</dd>
@@ -31,10 +30,16 @@ export function DebugPanel() {
           {config.vision.provider} / {config.vision.model}
         </dd>
       </dl>
-      <p className="row">
-        <Link to="/staff">{t('debug.staffLink')}</Link>
-        <Link to="/staff?tab=lab">{t('debug.photoTestLink')}</Link>
-      </p>
-    </details>
+      <nav className="nav-rows">
+        <Link to="/staff">
+          {t('debug.staffLink')}
+          <Chevron />
+        </Link>
+        <Link to="/staff?tab=lab">
+          {t('debug.photoTestLink')}
+          <Chevron />
+        </Link>
+      </nav>
+    </div>
   );
 }

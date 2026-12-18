@@ -50,7 +50,7 @@ To try it on a phone, set `APP_PROFILE=field`, an AI provider with its key, `STA
 | `field` | Testing on phones | Real | Service areas; dev mode works everywhere | Mock allowed |
 | `production` | Campers | Real | Service areas only | Real model required |
 
-On `sim` and `field`, the app opens in **production preview**, which follows the same rules campers get. **Dev mode** adds adjustable settings and test tools. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. A `production` server has neither.
+On `sim` and `field`, the app opens in **Production - User** (production preview), which follows the same rules campers get. **Developer** (dev mode) adds adjustable settings and test tools. **Production - Admin/Staff** opens the staff dashboard. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. A `production` server has neither.
 
 Points added and status reports sent in dev mode are shown only to testers and staff. Rewards earned in dev mode are always tests.
 

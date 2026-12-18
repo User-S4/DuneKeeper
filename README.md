@@ -111,12 +111,12 @@ npm run dev
 
 On Windows, use PowerShell. Instead of the last command, run `npm run dev:api` and `npm run dev:web` in two separate windows.
 
-Then open http://localhost:5173. The badge next to the logo shows the current mode, and tapping it lets you switch. Dev mode says it needs a password, but not when you run it this way.
+Then open http://localhost:5173. The badge next to the logo shows the current mode, and tapping it lets you switch. Developer mode says it needs a password, but not when you run it this way.
 
 | Mode | What to try |
 | --- | --- |
-| **Production preview** | What campers see: the map, refills, check-in, camel sightings and rewards. The app opens in this mode. |
-| **Dev mode** | Under **Refill**, simulate scanning a station's code. Under **Leave clean**, check in, choose a scene such as "A little litter" or "Hazy / unclear", and start a simulated scan to see its result. |
-| **Staff dashboard** | Decide the "Hazy / unclear" scan in **Reviews**, add a station or a camel sighting, or draw an area on the map and set its rewards. |
+| **Production - User** | What campers see: the map, refills, check-in, camel sightings and rewards. The app opens in this mode. |
+| **Production - Admin/Staff** | The staff dashboard. Decide the "Hazy / unclear" scan in **Reviews**, add a station or a camel sighting, or draw an area on the map and set its rewards. |
+| **Developer** | Under **Refill**, simulate scanning a station's code. Under **Leave clean**, check in, choose a scene such as "A little litter" or "Hazy / unclear", and start a simulated scan to see its result. With **+** on the map, add a point or a camel sighting anywhere. |
 
-The online version's dev mode and staff dashboard are protected by passwords. For access, contact the DuneKeeper team.
+The online version's Developer mode and staff dashboard are protected by passwords. For access, contact the DuneKeeper team.

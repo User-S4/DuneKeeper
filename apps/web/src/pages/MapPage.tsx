@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { camelDays, camelsSince, testAreaAt, type CamelSighting, type LngLat, type PoiType } from '@app/shared';
 import { AddPointForm } from '../components/AddPointForm';
 import { CamelForm } from '../components/CamelForm';
 import { CamelSheet } from '../components/CamelSheet';
-import { DebugPanel } from '../components/DebugPanel';
 import { PoiSheet } from '../components/PoiSheet';
 import { formatRelativeTime } from '../lib/format';
-import { CAMEL_COLOR } from '../map/camelIcons';
+import { CamelSpotIcon, GlyphIcon } from '../components/PoiIcon';
+import { CAMEL_BUTTON_COLOR, CAMEL_GLYPH, POI_GLYPHS } from '../map/poiIcons';
 import { MapView } from '../map/MapView';
 import { POI_COLORS, POI_ORDER } from '../map/poiStyle';
 import { useDevSettings } from '../dev/settings';
@@ -93,16 +93,18 @@ export function MapPage() {
   else
     bottom = (
       <div className="bottom-row">
-        <DebugPanel />
         <div className="fab-stack">
           {canAdd && (
-            <button className="btn fab" onClick={startAdding}>
-              + {t('addPoint.button')}
+            <button className="fab-round" onClick={startAdding} aria-label={t('addPoint.button')} title={t('addPoint.button')}>
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+              </svg>
             </button>
           )}
-          {fix && regionId && (
-            <button className="btn primary fab" onClick={() => setSpotting(true)}>
-              {t('camel.button')}
+          {/* Dev mode adds camels through the + button, anywhere on the map. */}
+          {fix && regionId && !anywhere && (
+            <button className="fab-round" onClick={() => setSpotting(true)} aria-label={t('camel.button')} title={t('camel.button')}>
+              <CamelSpotIcon />
             </button>
           )}
         </div>
@@ -140,16 +142,31 @@ export function MapPage() {
             {banner}
           </div>
         )}
-        <div className="chips" role="group" aria-label={t('layers.title')}>
+        {/* Compact layer switches: one round button per layer, filled in its colour while shown. */}
+        <div className="layer-bar" role="group" aria-label={t('layers.title')}>
           {POI_ORDER.map((type) => (
-            <button key={type} className="chip" aria-pressed={visible.has(type)} onClick={() => toggle(type)}>
-              <span className="type-dot" style={{ background: POI_COLORS[type] }} aria-hidden />
-              {t(`layers.${type}`)}
+            <button
+              key={type}
+              className="layer-btn"
+              style={{ '--layer': POI_COLORS[type] } as CSSProperties}
+              aria-pressed={visible.has(type)}
+              aria-label={t(`layers.${type}`)}
+              title={t(`layers.${type}`)}
+              onClick={() => toggle(type)}
+            >
+              <GlyphIcon glyph={POI_GLYPHS[type]} size={19} />
             </button>
           ))}
-          <button className="chip" aria-pressed={showCamels} onClick={() => setShowCamels((on) => !on)}>
-            <span className="type-dot" style={{ background: CAMEL_COLOR }} aria-hidden />
-            {t('camel.layer')}
+          <span className="layer-sep" aria-hidden />
+          <button
+            className="layer-btn"
+            style={{ '--layer': CAMEL_BUTTON_COLOR } as CSSProperties}
+            aria-pressed={showCamels}
+            aria-label={t('camel.layer')}
+            title={t('camel.layer')}
+            onClick={() => setShowCamels((on) => !on)}
+          >
+            <GlyphIcon glyph={CAMEL_GLYPH} size={21} />
           </button>
         </div>
       </div>
