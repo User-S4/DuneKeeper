@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { haversineMeters, type PoiView } from '@app/shared';
+import { REPORT_MAX_DISTANCE_M, anywhereOn, haversineMeters, type PoiView } from '@app/shared';
+import { useDevSettings } from '../dev/settings';
+import { useRuntime } from '../profile/RuntimeContext';
 import { localized } from '../i18n';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import type { Fix } from '../location/sources';
@@ -23,6 +25,11 @@ export function PoiSheet({ poi, regionId, fix, onClose }: Props) {
   const [reporting, setReporting] = useState(false);
   const r = poi.latestReport;
   const canReport = poi.type !== 'dropoff';
+  // The server refuses a report from further away (except in Developer mode or with a simulated location), so say it first.
+  const { config } = useRuntime();
+  const dev = useDevSettings();
+  const anywhere = config?.profile.location === 'simulated' || (!!config?.devAllowed && anywhereOn(dev));
+  const blocked = anywhere ? null : !fix ? 'report.needsLocation' : haversineMeters(fix.position, poi.location) > REPORT_MAX_DISTANCE_M ? 'report.tooFar' : null;
 
   const statusParts: string[] = [];
   if (r?.water) statusParts.push(t(`poi.water.${r.water}`));
@@ -50,32 +57,38 @@ export function PoiSheet({ poi, regionId, fix, onClose }: Props) {
       {poi.source === 'community' && <p className="muted">{t('poi.community')}</p>}
       {poi.notes && <p>{localized(poi.notes, lang)}</p>}
 
-      {/* Opens the phone's maps app, with directions from where it is now. */}
-      <a className="btn directions-btn" href={directionsUrl(poi.location)} target="_blank" rel="noopener noreferrer">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M12 2.8 20.6 12 12 21.2 3.4 12Z M9 13.5V11h5.2M12.4 8.6 14.6 11l-2.2 2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-        </svg>
-        {t('poi.directions')}
-      </a>
-
-      {reporting ? (
+      {reporting && !blocked ? (
         <ReportForm poi={poi} regionId={regionId} fix={fix} onDone={() => setReporting(false)} />
       ) : (
-        <div className="status-row">
-          {r ? (
-            <>
-              <strong>{statusParts.join(' · ')}</strong>
-              <span className="muted">{t('poi.lastReport', { time: formatRelativeTime(r.reportedAt, lang) })}</span>
-            </>
-          ) : (
-            <span className="muted">{t('poi.noReport')}</span>
-          )}
+        <>
           {canReport && (
-            <button className="btn small" onClick={() => setReporting(true)}>
-              {t('report.open')}
-            </button>
+            <div className="status-row">
+              {r ? (
+                <>
+                  <strong>{statusParts.join(' · ')}</strong>
+                  <span className="muted">{t('poi.lastReport', { time: formatRelativeTime(r.reportedAt, lang) })}</span>
+                </>
+              ) : (
+                <span className="muted">{t('poi.noReport')}</span>
+              )}
+            </div>
           )}
-        </div>
+          <div className="sheet-actions">
+            {/* Opens the phone's maps app, with directions from where it is now. */}
+            <a className="btn directions-btn" href={directionsUrl(poi.location)} target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M12 2.8 20.6 12 12 21.2 3.4 12Z M9 13.5V11h5.2M12.4 8.6 14.6 11l-2.2 2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
+              {t('poi.directions')}
+            </a>
+            {canReport && (
+              <button className="btn" disabled={!!blocked} onClick={() => setReporting(true)}>
+                {t('report.open')}
+              </button>
+            )}
+          </div>
+          {canReport && blocked && <p className="muted small report-blocked">{t(blocked)}</p>}
+        </>
       )}
     </section>
   );

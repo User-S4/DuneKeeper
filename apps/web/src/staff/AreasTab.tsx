@@ -34,6 +34,7 @@ export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: Sect
   if (editing)
     return (
       <AreaEditor
+        canEdit={state.canEdit}
         area={editing === 'new' || editing.source === 'test' ? null : editing}
         start={editing !== 'new' && editing.source === 'test' ? editing : null}
         tests={tests}
@@ -116,7 +117,7 @@ export function AreasTab({ state, me, reload, onSelect, from, onFromDone }: Sect
 /** How far a test area reaches, and so the size suggested when it is given a name. */
 const TEST_AREA_RADIUS_M = 30_000;
 
-function AreaEditor({ area, start, tests, others, me, onClose, onSaved }: { area: AdminArea | null; /** A test area to start from. */ start: AdminArea | null; tests: AdminArea[]; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
+function AreaEditor({ canEdit, area, start, tests, others, me, onClose, onSaved }: { canEdit: boolean; area: AdminArea | null; /** A test area to start from. */ start: AdminArea | null; tests: AdminArea[]; others: AdminArea[]; me: LngLat | null; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
   const { t } = useTranslation();
   const [name, setName] = useState(nameDraft(area?.name));
   const [active, setActive] = useState(area?.active ?? true);
@@ -158,59 +159,61 @@ function AreaEditor({ area, start, tests, others, me, onClose, onSaved }: { area
           pin={kind === 'circle' ? center : null}
           me={me}
           view={boundary && (area || start || jump) ? { key: `area:${jump}`, boundary } : { key: `start:${jump}`, center: me ?? others[0]?.center, zoom: me ? 12 : others[0] ? 9 : undefined }}
-          onTap={(pt) => (kind === 'circle' ? setCenter(pt) : setCorners((c) => (c.length < 200 ? [...c, pt] : c)))}
+          onTap={!canEdit ? undefined : (pt) => (kind === 'circle' ? setCenter(pt) : setCorners((c) => (c.length < 200 ? [...c, pt] : c)))}
         />
       </div>
       <div className="editor-form">
         <h2>{area ? t('admin.areas.edit') : t('admin.areas.add')}</h2>
-        <NameFields value={name} onChange={setName} />
-        <Toggle label={t('admin.areas.active')} hint={t('admin.areas.activeHint')} checked={active} onChange={setActive} />
-        {testsInside.length > 0 && <Toggle label={t('admin.areas.include')} hint={t('admin.areas.includeHint', { list: testsInside.map((a) => testAreaName(t, a)).join(' · ') })} checked={include} onChange={setInclude} />}
+        <fieldset className="plain" disabled={!canEdit}>
+          <NameFields value={name} onChange={setName} />
+          <Toggle label={t('admin.areas.active')} hint={t('admin.areas.activeHint')} checked={active} onChange={setActive} />
+          {testsInside.length > 0 && <Toggle label={t('admin.areas.include')} hint={t('admin.areas.includeHint', { list: testsInside.map((a) => testAreaName(t, a)).join(' · ') })} checked={include} onChange={setInclude} />}
 
-        <h3>{t('admin.areas.where')}</h3>
-        <Seg
-          value={kind}
-          options={[
-            { value: 'circle', label: t('admin.areas.circle') },
-            { value: 'polygon', label: t('admin.areas.draw') },
-          ]}
-          onChange={setKind}
-        />
-        {kind === 'circle' ? (
-          <>
-            <p className="muted small">{t('admin.areas.circleHint')}</p>
-            <PositionField
-              label={t('admin.areas.center')}
-              value={center}
-              me={me}
-              onChange={(pt) => {
-                setCenter(pt);
-                setJump((n) => n + 1);
-              }}
-            />
-            <NumberSetting label={t('admin.areas.radius')} value={km(radiusM)} min={AREA_MIN_RADIUS_M / 1000} max={AREA_MAX_RADIUS_M / 1000} onChange={(v) => v && setRadiusM(v * 1000)} />
-          </>
-        ) : (
-          <>
-            <p className="muted small">{t('admin.areas.drawHint', { n: corners.length })}</p>
-            <div className="row start">
-              <button type="button" className="btn small" disabled={!corners.length} onClick={() => setCorners((c) => c.slice(0, -1))}>
-                {t('admin.areas.undo')}
-              </button>
-              <button type="button" className="btn small ghost" disabled={!corners.length} onClick={() => setCorners([])}>
-                {t('admin.areas.clear')}
-              </button>
-            </div>
-          </>
-        )}
+          <h3>{t('admin.areas.where')}</h3>
+          <Seg
+            value={kind}
+            options={[
+              { value: 'circle', label: t('admin.areas.circle') },
+              { value: 'polygon', label: t('admin.areas.draw') },
+            ]}
+            onChange={setKind}
+          />
+          {kind === 'circle' ? (
+            <>
+              <p className="muted small">{t('admin.areas.circleHint')}</p>
+              <PositionField
+                label={t('admin.areas.center')}
+                value={center}
+                me={me}
+                onChange={(pt) => {
+                  setCenter(pt);
+                  setJump((n) => n + 1);
+                }}
+              />
+              <NumberSetting label={t('admin.areas.radius')} value={km(radiusM)} min={AREA_MIN_RADIUS_M / 1000} max={AREA_MAX_RADIUS_M / 1000} onChange={(v) => v && setRadiusM(v * 1000)} />
+            </>
+          ) : (
+            <>
+              <p className="muted small">{t('admin.areas.drawHint', { n: corners.length })}</p>
+              <div className="row start">
+                <button type="button" className="btn small" disabled={!corners.length} onClick={() => setCorners((c) => c.slice(0, -1))}>
+                  {t('admin.areas.undo')}
+                </button>
+                <button type="button" className="btn small ghost" disabled={!corners.length} onClick={() => setCorners([])}>
+                  {t('admin.areas.clear')}
+                </button>
+              </div>
+            </>
+          )}
 
-        <details className="more">
-          <summary>{t('admin.areas.rules')}</summary>
-          <NumberSetting label={t('admin.areas.refillDistance')} value={rules.refillGeofenceMeters} fallback={DEFAULT_RULES.refillGeofenceMeters} min={10} max={5000} onChange={setRule('refillGeofenceMeters')} />
-          <NumberSetting label={t('admin.areas.cooldown')} value={rules.refillCooldownMinutes} fallback={DEFAULT_RULES.refillCooldownMinutes} min={0} max={1440} onChange={setRule('refillCooldownMinutes')} />
-          <NumberSetting label={t('admin.areas.dailyRefills')} value={rules.dailyRefillCap} fallback={DEFAULT_RULES.dailyRefillCap} min={1} max={1000} onChange={setRule('dailyRefillCap')} />
-          <NumberSetting label={t('admin.areas.scanDistance')} value={rules.campsiteGeofenceMeters} fallback={DEFAULT_RULES.campsiteGeofenceMeters} min={20} max={5000} onChange={setRule('campsiteGeofenceMeters')} />
-        </details>
+          <details className="more">
+            <summary>{t('admin.areas.rules')}</summary>
+            <NumberSetting label={t('admin.areas.refillDistance')} value={rules.refillGeofenceMeters} fallback={DEFAULT_RULES.refillGeofenceMeters} min={10} max={5000} onChange={setRule('refillGeofenceMeters')} />
+            <NumberSetting label={t('admin.areas.cooldown')} value={rules.refillCooldownMinutes} fallback={DEFAULT_RULES.refillCooldownMinutes} min={0} max={1440} onChange={setRule('refillCooldownMinutes')} />
+            <NumberSetting label={t('admin.areas.dailyRefills')} value={rules.dailyRefillCap} fallback={DEFAULT_RULES.dailyRefillCap} min={1} max={1000} onChange={setRule('dailyRefillCap')} />
+            <NumberSetting label={t('admin.areas.scanDistance')} value={rules.campsiteGeofenceMeters} fallback={DEFAULT_RULES.campsiteGeofenceMeters} min={20} max={5000} onChange={setRule('campsiteGeofenceMeters')} />
+          </details>
+        </fieldset>
 
         <ErrorNote error={error} />
         <div className="row">
@@ -218,7 +221,7 @@ function AreaEditor({ area, start, tests, others, me, onClose, onSaved }: { area
             <ConfirmButton
               label={t('admin.delete')}
               confirm={t('admin.areas.deleteConfirm')}
-              disabled={busy}
+              disabled={busy || !canEdit}
               onConfirm={() =>
                 void run(async () => {
                   await adminApi.deleteArea(area.id);
@@ -231,7 +234,7 @@ function AreaEditor({ area, start, tests, others, me, onClose, onSaved }: { area
           <button type="button" className="btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn primary" disabled={busy || !name.en.trim() || !shape} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={busy || !canEdit || !name.en.trim() || !shape} onClick={() => void save()}>
             {t('admin.save')}
           </button>
         </div>

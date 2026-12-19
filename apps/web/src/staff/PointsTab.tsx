@@ -140,7 +140,7 @@ export function PointsTab({ state, area, me }: SectionProps) {
                   <PointLine p={p} lang={lang} />
                 </div>
                 {p.tester && <span className="tag">{t('admin.points.tester')}</span>}
-                <button className="btn small" disabled={busy} onClick={() => void run(() => staffApi.setPoiHidden(p.id, p.active).then(load))}>
+                <button className="btn small" disabled={busy || !!state.viewOnly} onClick={() => void run(() => staffApi.setPoiHidden(p.id, p.active).then(load))}>
                   {t(p.active ? 'staff.hide' : 'staff.show')}
                 </button>
                 <button className="btn small" disabled={busy || !state.canEdit} onClick={() => void run(() => adminApi.adoptPoint(area.id, p.id).then(load))}>
@@ -221,30 +221,32 @@ function PointEditor({ state, area, point, others, me, onClose, onSaved }: { sta
           pin={location}
           me={me}
           view={location && (point || jump) ? { key: `pin:${jump}`, center: location, zoom: 16 } : { key: 'area', boundary: area.boundary }}
-          onTap={setLocation}
+          onTap={state.canEdit ? setLocation : undefined}
         />
-        <p className="muted small">{t('admin.points.mapHint')}</p>
+        {state.canEdit && <p className="muted small">{t('admin.points.mapHint')}</p>}
       </div>
       <div className="editor-form">
         <h2>{t(point ? 'admin.points.edit' : 'admin.points.add')}</h2>
-        <Seg value={type} options={POI_TYPES.map((p) => ({ value: p, label: t(`layers.${p}`) }))} onChange={setType} />
-        <NameFields value={name} onChange={setName} />
-        <PositionField
-          label={t('admin.points.position')}
-          value={location}
-          me={me}
-          onChange={(pt) => {
-            setLocation(pt);
-            setJump((n) => n + 1);
-          }}
-        />
-        {location && !usableAt(state, location) && <p className="banner rounded">{t('admin.points.outsideHint')}</p>}
-        <label className="field">
-          <span>{t('admin.points.operator')}</span>
-          <input value={operator} maxLength={80} onChange={(e) => setOperator(e.target.value)} />
-        </label>
-        <Toggle label={t('admin.points.active')} hint={t('admin.points.activeHint')} checked={active} onChange={setActive} />
-        {type === 'refill_station' && <CodesEditor codes={codes} saved={!!point} onChange={setCodes} />}
+        <fieldset className="plain" disabled={!state.canEdit}>
+          <Seg value={type} options={POI_TYPES.map((p) => ({ value: p, label: t(`layers.${p}`) }))} onChange={setType} />
+          <NameFields value={name} onChange={setName} />
+          <PositionField
+            label={t('admin.points.position')}
+            value={location}
+            me={me}
+            onChange={(pt) => {
+              setLocation(pt);
+              setJump((n) => n + 1);
+            }}
+          />
+          {location && !usableAt(state, location) && <p className="banner rounded">{t('admin.points.outsideHint')}</p>}
+          <label className="field">
+            <span>{t('admin.points.operator')}</span>
+            <input value={operator} maxLength={80} onChange={(e) => setOperator(e.target.value)} />
+          </label>
+          <Toggle label={t('admin.points.active')} hint={t('admin.points.activeHint')} checked={active} onChange={setActive} />
+          {type === 'refill_station' && <CodesEditor codes={codes} saved={!!point} onChange={setCodes} />}
+        </fieldset>
 
         <ErrorNote error={error} />
         <div className="row">
@@ -252,7 +254,7 @@ function PointEditor({ state, area, point, others, me, onClose, onSaved }: { sta
             <ConfirmButton
               label={t('admin.delete')}
               confirm={t('admin.points.deleteConfirm')}
-              disabled={busy}
+              disabled={busy || !state.canEdit}
               onConfirm={() =>
                 void run(async () => {
                   await adminApi.deletePoint(point.regionId, point.id);
@@ -265,7 +267,7 @@ function PointEditor({ state, area, point, others, me, onClose, onSaved }: { sta
           <button type="button" className="btn ghost" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn primary" disabled={busy || !name.en.trim() || !location || !codesOk} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={busy || !state.canEdit || !name.en.trim() || !location || !codesOk} onClick={() => void save()}>
             {t('admin.save')}
           </button>
         </div>

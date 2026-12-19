@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, decodeDevSettings, devAllowed, effectiveProfile, type DevLock, type DevSettings, type ProfileSettings } from '@app/shared';
+import { DEV_MODELS, DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, decodeDevSettings, devAllowed, effectiveProfile, guestDevSettings, type DevLock, type DevSettings, type ModelChoice, type ProfileSettings } from '@app/shared';
 import type { AdminStore } from './admin/store';
 import type { AppConfig } from './config';
 import type { RegionRegistry } from './regions/registry';
@@ -15,6 +15,8 @@ export type AppEnv = {
     dev: DevSettings | null;
     /** The request may use dev mode: it carries the password, or this server needs none. */
     devUnlocked: boolean;
+    /** The request carries the guest password: it may look at everything but change nothing for others. */
+    guest: boolean;
     /** Whose view of the points to use: a tester in dev mode, or a camper (production preview included). */
     audience: 'campers' | 'testers';
     /** The profile this request is judged by: the server's, adjusted by dev mode. */
@@ -56,16 +58,24 @@ export function requireDevice(regions: RegionRegistry) {
 
 export function devLock(config: AppConfig): DevLock {
   if (config.profile.id === 'sim') return 'open';
-  return config.devToken ? 'password' : 'unset';
+  return config.devToken || config.guestToken ? 'password' : 'unset';
 }
+
+/** The AI model guests get: Gemini, which has a free plan, or the mock one on a server without a Gemini key. */
+export const guestModel = (config: AppConfig): ModelChoice =>
+  config.vision.apiKeys.gemini ? { provider: 'gemini', model: config.vision.models.gemini ?? DEV_MODELS.gemini[0]! } : { provider: 'mock', model: DEV_MODELS.mock[0]! };
+
+/** Whether a password someone sent is the guest one. */
+export const isGuest = (config: AppConfig, token: string): boolean => !!config.guestToken && safeEqual(token, config.guestToken);
 
 /**
  * The dev settings a request or scan may use: none on a production server; without the dev mode
- * password, always production preview.
+ * password, always production preview; with the guest password, nothing that costs money.
  */
-export function allowedDev(config: AppConfig, unlocked: boolean, s: DevSettings | null): DevSettings | null {
+export function allowedDev(config: AppConfig, access: { unlocked: boolean; guest: boolean }, s: DevSettings | null): DevSettings | null {
   if (!devAllowed(config.profile)) return null;
-  return unlocked ? s : { mode: 'preview' };
+  if (!access.unlocked) return { mode: 'preview' };
+  return access.guest && s ? guestDevSettings(s, guestModel(config)) : s;
 }
 
 /**
@@ -76,9 +86,12 @@ export function requestSettings(config: AppConfig, admin: AdminStore) {
   return createMiddleware<AppEnv>(async (c, next) => {
     await admin.refresh();
     const server = admin.profile;
-    const unlocked = devLock(config) === 'open' || (!!config.devToken && safeEqual(c.req.header(DEV_TOKEN_HEADER) ?? '', config.devToken));
-    const dev = allowedDev(config, unlocked, decodeDevSettings(c.req.header(DEV_SETTINGS_HEADER)));
+    const token = c.req.header(DEV_TOKEN_HEADER) ?? '';
+    const guest = isGuest(config, token);
+    const unlocked = guest || devLock(config) === 'open' || (!!config.devToken && safeEqual(token, config.devToken));
+    const dev = allowedDev(config, { unlocked, guest }, decodeDevSettings(c.req.header(DEV_SETTINGS_HEADER)));
     c.set('devUnlocked', unlocked);
+    c.set('guest', guest);
     c.set('dev', dev);
     c.set('audience', devAllowed(server) && (dev ? dev.mode === 'dev' : unlocked) ? 'testers' : 'campers');
     c.set('profile', effectiveProfile(server, dev, admin.settings));

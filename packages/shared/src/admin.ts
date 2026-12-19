@@ -211,6 +211,8 @@ export interface AdminState {
   /** This server can offer temporary test areas (never in production). */
   testAreasAvailable: boolean;
   testAreasOn: boolean;
-  /** False when no staff token is set: the dashboard is then read-only. */
+  /** False when no staff token is set, or for a guest: the dashboard is then read-only. */
   canEdit: boolean;
+  /** Signed in with the guest password. */
+  viewOnly?: boolean;
 }

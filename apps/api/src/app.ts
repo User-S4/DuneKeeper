@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { BRAND, DEV_SETTINGS_HEADER, DEV_TOKEN_HEADER, devAllowed, publicSettings, type DevOptions } from '@app/shared';
 import { frameInstructions } from '@app/vlm';
-import { devLock, requestSettings, type AppDeps, type AppEnv } from './context';
+import { devLock, guestModel, requestSettings, type AppDeps, type AppEnv } from './context';
 import { adminRoutes } from './routes/admin';
 import { activityRoutes } from './routes/activity';
 import { camelRoutes } from './routes/camels';
@@ -50,8 +50,9 @@ export function createApp(deps: AppDeps) {
     if (!c.get('devUnlocked')) return c.json({ error: 'dev_locked' }, 401);
     const options: DevOptions = {
       providers: pool.options(),
-      defaults: pool.current(admin.settings),
+      defaults: c.get('guest') ? { primary: guestModel(config), backup: null } : pool.current(admin.settings),
       instructions: { desert: frameInstructions('desert'), outdoor: frameInstructions('outdoor'), any: frameInstructions('any') },
+      ...(c.get('guest') ? { viewOnly: true } : {}),
     };
     return c.json(options);
   });

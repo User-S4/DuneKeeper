@@ -9,6 +9,7 @@ import { devSettings, useDevSettings } from '../dev/settings';
 import { NumberSetting, Row, Seg } from '../components/controls';
 import { DebugPanel } from '../components/DebugPanel';
 import { PageHeader } from '../components/PageHeader';
+import { PasswordField } from '../components/PasswordField';
 import { Chevron } from '../components/Chevron';
 import { useRuntime } from '../profile/RuntimeContext';
 import { blurPeople } from '../privacy/blur';
@@ -70,12 +71,15 @@ export function ModePicker() {
     setState('checking');
     try {
       if (asking === 'staff') {
-        await staffApi.checkToken(value);
+        const { viewOnly } = await staffApi.checkToken(value);
         savePassword(STAFF_TOKEN_KEY, value);
+        // The guest password opens both, so it is typed once.
+        if (viewOnly && !devSettings.token()) devSettings.unlock(value, true);
         navigate('/staff');
       } else {
-        await api.checkDevToken(value);
-        devSettings.unlock(value);
+        const { viewOnly } = await api.checkDevToken(value);
+        devSettings.unlock(value, !!viewOnly);
+        if (viewOnly && !readPassword(STAFF_TOKEN_KEY)) savePassword(STAFF_TOKEN_KEY, value);
         open('dev');
       }
     } catch (e) {
@@ -104,7 +108,7 @@ export function ModePicker() {
           >
             <label className="field grow">
               <span>{t(which === 'dev' ? 'dev.password' : 'staff.token')}</span>
-              <input type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordField autoFocus value={password} onChange={setPassword} />
             </label>
             <button className="btn primary" type="submit" disabled={!password.trim() || state === 'checking'}>
               {t(which === 'dev' ? 'dev.unlock' : 'staff.signIn')}
@@ -164,7 +168,8 @@ export const parseChoice = (v: string): ModelChoice | null => {
   return i < 0 ? null : { provider: v.slice(0, i) as ModelChoice['provider'], model: v.slice(i + 1) };
 };
 
-export function ModelSelect({ options, value, fallback, allowNone, onChange }: { options: Pick<DevOptions, 'providers'>; value: string; fallback: string; allowNone: boolean; onChange: (v: string) => void }) {
+/** `locked`: models shown but not selectable. */
+export function ModelSelect({ options, value, fallback, allowNone, locked, onChange }: { options: Pick<DevOptions, 'providers'>; value: string; fallback: string; allowNone: boolean; locked?: (c: ModelChoice) => boolean; onChange: (v: string) => void }) {
   const { t } = useTranslation();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
@@ -172,7 +177,7 @@ export function ModelSelect({ options, value, fallback, allowNone, onChange }: {
       {allowNone && <option value="none">{t('dev.none')}</option>}
       {options.providers.flatMap((p) =>
         p.models.map((m) => (
-          <option key={`${p.id}:${m}`} value={`${p.id}:${m}`}>
+          <option key={`${p.id}:${m}`} value={`${p.id}:${m}`} disabled={locked?.({ provider: p.id, model: m })}>
             {m}
           </option>
         )),
@@ -189,11 +194,13 @@ export function DevPage() {
   const { options, error } = useDevOptions();
   const server = config?.serverProfile;
 
+  const viewOnly = devSettings.viewOnly();
   const wait = s.verification?.minCheckinAgeMinutes ?? server?.verification.minCheckinAgeMinutes ?? 0;
 
   return (
     <section className="page dev-page">
       <PageHeader title={t('dev.settings')} />
+      {viewOnly && <p className="banner rounded">{t('dev.viewOnly')}</p>}
 
       <div className="card">
         <h2>{t('dev.aiModel')}</h2>
@@ -207,18 +214,23 @@ export function DevPage() {
                 value={choiceKey(s.primary)}
                 fallback={options.defaults.primary.model}
                 allowNone={false}
+                // Guests: the free models only, so nothing they do is billed.
+                locked={viewOnly ? (c) => c.provider !== 'mock' && choiceKey(c) !== choiceKey(options.defaults.primary) : undefined}
                 onChange={(v) => devSettings.update({ primary: parseChoice(v) ?? undefined })}
               />
             </Row>
-            <Row label={t('dev.backup')}>
-              <ModelSelect
-                options={options}
-                value={s.backup === null ? 'none' : choiceKey(s.backup)}
-                fallback={options.defaults.backup?.model ?? ''}
-                allowNone
-                onChange={(v) => devSettings.update({ backup: v === 'none' ? null : (parseChoice(v) ?? undefined) })}
-              />
-            </Row>
+            <fieldset className="plain" disabled={viewOnly}>
+              <Row label={t('dev.backup')}>
+                <ModelSelect
+                  options={options}
+                  value={s.backup === null ? 'none' : choiceKey(s.backup)}
+                  fallback={options.defaults.backup?.model ?? ''}
+                  allowNone
+                  onChange={(v) => devSettings.update({ backup: v === 'none' ? null : (parseChoice(v) ?? undefined) })}
+                />
+              </Row>
+            </fieldset>
+            {viewOnly && <p className="muted small">{t('dev.guestAi')}</p>}
           </>
         )}
       </div>
@@ -329,12 +341,14 @@ export function DevAdvancedPage() {
   const v = server?.verification;
   const scan = (patch: NonNullable<DevSettings['guidedScan']>) => devSettings.update({ guidedScan: { ...s.guidedScan, ...patch } });
   const limits = (patch: NonNullable<DevSettings['verification']>) => devSettings.update({ verification: { ...s.verification, ...patch } });
+  const viewOnly = devSettings.viewOnly();
   const step = s.guidedScan?.stepDeg ?? g?.stepDeg ?? 30;
   const scene = s.scene ?? 'desert';
 
   return (
     <section className="page dev-page">
       <PageHeader title={t('dev.advanced')} back="/dev" />
+      {viewOnly && <p className="banner rounded">{t('dev.viewOnlyAdvanced')}</p>}
 
       <div className="card">
         <h2>{t('dev.instructions')}</h2>
@@ -352,9 +366,11 @@ export function DevAdvancedPage() {
 
       <div className="card">
         <h2>{t('dev.scan')}</h2>
-        <Row label={t('dev.photosPerScan')}>
-          <Seg value={step} options={[45, 30, 20, 15].map((d) => ({ value: d, label: String(360 / d) }))} onChange={(stepDeg) => scan({ stepDeg })} />
-        </Row>
+        <fieldset className="plain" disabled={viewOnly}>
+          <Row label={t('dev.photosPerScan')}>
+            <Seg value={step} options={[45, 30, 20, 15].map((d) => ({ value: d, label: String(360 / d) }))} onChange={(stepDeg) => scan({ stepDeg })} />
+          </Row>
+        </fieldset>
         <NumberSetting label={t('dev.minPhotos')} value={s.guidedScan?.minFrames} fallback={g?.minFrames} min={1} max={24} onChange={(minFrames) => scan({ minFrames })} />
         <NumberSetting label={t('dev.maxTurn')} value={s.guidedScan?.rateAmberMax} fallback={g?.rateAmberMax} min={15} max={180} onChange={(rateAmberMax) => scan({ rateAmberMax })} />
         <NumberSetting label={t('dev.tilt')} value={s.guidedScan?.targetPitchDeg} fallback={g?.targetPitchDeg} min={-60} max={0} onChange={(targetPitchDeg) => scan({ targetPitchDeg })} />
@@ -363,7 +379,9 @@ export function DevAdvancedPage() {
 
       <div className="card">
         <h2>{t('dev.limits')}</h2>
-        <NumberSetting label={t('dev.scansPerDay')} value={s.verification?.maxSubmissionsPerDay} fallback={v?.maxSubmissionsPerDay} min={1} max={1000} onChange={(maxSubmissionsPerDay) => limits({ maxSubmissionsPerDay })} />
+        <fieldset className="plain" disabled={viewOnly}>
+          <NumberSetting label={t('dev.scansPerDay')} value={s.verification?.maxSubmissionsPerDay} fallback={v?.maxSubmissionsPerDay} min={1} max={1000} onChange={(maxSubmissionsPerDay) => limits({ maxSubmissionsPerDay })} />
+        </fieldset>
         <NumberSetting
           label={t('dev.agreement')}
           value={s.verification?.minFrameAgreement === undefined ? undefined : Math.round(s.verification.minFrameAgreement * 100)}

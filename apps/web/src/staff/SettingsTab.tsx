@@ -41,7 +41,7 @@ export function SettingsTab({ state, reload, openPhotoTest }: SectionProps & { o
       </div>
       <p className="muted">{t('admin.settings.intro')}</p>
 
-      <div className="settings-grid">
+      <fieldset className="settings-grid plain" disabled={!state.canEdit}>
         <section className="card">
           <h3>{t('admin.settings.campers')}</h3>
           <NumberSetting label={t('admin.settings.minStay')} hint={t('admin.settings.minStayHint')} value={s.verification?.minCheckinAgeMinutes} fallback={v.minCheckinAgeMinutes} min={0} max={1440} onChange={(minCheckinAgeMinutes) => limits({ minCheckinAgeMinutes })} />
@@ -96,7 +96,7 @@ export function SettingsTab({ state, reload, openPhotoTest }: SectionProps & { o
           <NumberSetting label={t('admin.settings.offline')} hint={t('admin.settings.offlineHint')} value={s.verification?.maxSyncDelayHours} fallback={v.maxSyncDelayHours} min={1} max={336} onChange={(maxSyncDelayHours) => limits({ maxSyncDelayHours })} />
           <NumberSetting label={t('admin.settings.retention')} hint={t('admin.settings.retentionHint')} value={s.verification?.reviewFrameRetentionHours} fallback={v.reviewFrameRetentionHours} min={1} max={168} onChange={(reviewFrameRetentionHours) => limits({ reviewFrameRetentionHours })} />
         </details>
-      </div>
+      </fieldset>
 
       <div className="save-bar">
         <ErrorNote error={error} />
@@ -115,10 +115,13 @@ export function SettingsTab({ state, reload, openPhotoTest }: SectionProps & { o
         </div>
       </div>
 
-      <details className="more" open={openPhotoTest}>
-        <summary>{t('lab.title')}</summary>
-        <PhotoTest />
-      </details>
+      {/* Costs money on every run, so not for guests. */}
+      {!state.viewOnly && (
+        <details className="more" open={openPhotoTest}>
+          <summary>{t('lab.title')}</summary>
+          <PhotoTest />
+        </details>
+      )}
     </>
   );
 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import {
   CommunityPoiInputSchema,
   PoiStatusReportSchema,
+  REPORT_MAX_DISTANCE_M,
   haversineMeters,
   pointInArea,
   type LngLat,
@@ -14,9 +15,6 @@ import { publicCamels } from '../regions/camels';
 import { listPois as listPoisFor } from '../regions/pois';
 import type { Audience } from '../regions/registry';
 import { isDeviceId, type AppDeps, type AppEnv } from '../context';
-
-/** With a real location (and location checks on), a status report must come from near the point it describes. */
-const REPORT_MAX_DISTANCE_M = 1_000;
 
 function parseLngLat(lat: string | undefined, lng: string | undefined): LngLat | null {
   if (lat === undefined || lng === undefined) return null;

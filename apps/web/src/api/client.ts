@@ -127,9 +127,9 @@ const LAB_TIMEOUT_MS = 5 * 60_000;
 export const staffApi = {
   labProviders: () => staffRequest<{ providers: LabProviderOption[] }>('/lab/providers'),
   labAnalyze: (input: LabAnalyzeInput) => staffRequest<LabResult>('/lab/analyze', { method: 'POST', body: JSON.stringify(input) }, LAB_TIMEOUT_MS),
-  authCheck: () => staffRequest<{ ok: boolean; open: boolean }>('/auth-check'),
+  authCheck: () => staffRequest<{ ok: boolean; open: boolean; viewOnly?: boolean }>('/auth-check'),
   /** Checks a password before it is saved (the mode screen). */
-  checkToken: (token: string) => request<{ ok: boolean; open: boolean }>('/api/staff/auth-check', { headers: token ? { authorization: `Bearer ${token}` } : {} }),
+  checkToken: (token: string) => request<{ ok: boolean; open: boolean; viewOnly?: boolean }>('/api/staff/auth-check', { headers: token ? { authorization: `Bearer ${token}` } : {} }),
   stats: (regionId: string) => staffRequest<StaffStats>(`/${encodeURIComponent(regionId)}/stats`),
   review: (regionId: string) => staffRequest<{ items: ReviewItem[] }>(`/${encodeURIComponent(regionId)}/review`),
   decide: (id: string, decision: 'approve' | 'needs_cleanup' | 'reject', note?: string) =>

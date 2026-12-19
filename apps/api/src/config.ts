@@ -24,6 +24,7 @@ const EnvSchema = z.object({
   CORS_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
   STAFF_TOKEN: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
   DEV_TOKEN: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
+  GUEST_TOKEN: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
 });
 
 export interface AppConfig {
@@ -48,6 +49,8 @@ export interface AppConfig {
   staffToken?: string;
   /** Password for dev mode on a test server. Unset means dev mode is off there (the simulator needs none). */
   devToken?: string;
+  /** View-only password for a test server: opens dev mode and the dashboard without letting anyone change them. */
+  guestToken?: string;
 }
 
 export function loadConfig(env: Record<string, string | undefined>): AppConfig {
@@ -80,6 +83,11 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     throw new Error(`VLM_FALLBACK_PROVIDER=${fb} needs VLM_MODEL_${fb.toUpperCase()} in .env.`);
   }
 
+  // The same text as a full password would give guests full access.
+  if (e.GUEST_TOKEN && (e.GUEST_TOKEN === e.STAFF_TOKEN || e.GUEST_TOKEN === e.DEV_TOKEN)) {
+    throw new Error('GUEST_TOKEN must differ from STAFF_TOKEN and DEV_TOKEN.');
+  }
+
   return {
     profile,
     port: e.PORT,
@@ -97,6 +105,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     },
     staffToken: e.STAFF_TOKEN,
     devToken: e.DEV_TOKEN,
+    guestToken: profile.id === 'production' ? undefined : e.GUEST_TOKEN,
     corsOrigins: e.CORS_ORIGINS ? e.CORS_ORIGINS.split(',').map((s) => s.trim()) : profile.id === 'production' ? [] : '*',
   };
 }

@@ -106,6 +106,28 @@ export function decodeDevSettings(v: string | null | undefined): DevSettings | n
   }
 }
 
+/**
+ * What a guest (the guest password) may set in dev mode: everything on their own phone, except what
+ * could cost money or go over the free AI plan. `free` is the AI model they get; they may pick the
+ * mock one instead. There is never a paid backup, and photos per scan and scans per day stay fixed.
+ */
+export function guestDevSettings(s: DevSettings, free: ModelChoice): DevSettings {
+  if (s.mode !== 'dev') return { mode: s.mode };
+  const { stepDeg: _step, ...guidedScan } = s.guidedScan ?? {};
+  const { maxSubmissionsPerDay: _max, ...verification } = s.verification ?? {};
+  return { ...s, primary: s.primary?.provider === 'mock' ? s.primary : free, backup: null, guidedScan, verification };
+}
+
+/**
+ * Guests share one free AI plan: about 10 to 15 photos a minute, with a daily limit too (the exact
+ * numbers are in the provider's own dashboard). So their photos go one at a time with this pause (at
+ * most 9 a minute, which leaves room for a retry), one guest scan at a time, and all guests together get this many AI scans in 24 hours.
+ */
+export const GUEST_PHOTO_GAP_MS = 7_000;
+export const GUEST_SCANS_PER_DAY = 40;
+/** A guest scan that hasn't finished after this long no longer holds up the next one. */
+export const GUEST_SCAN_MAX_MS = 4 * 60_000;
+
 /** Whether a server running this profile accepts dev settings at all. */
 export function devAllowed(serverProfile: ProfileSettings): boolean {
   return serverProfile.id !== 'production';
@@ -201,4 +223,6 @@ export interface DevOptions {
   defaults: { primary: ModelChoice; backup: ModelChoice | null };
   /** The full AI instructions for each scene, to show in the app. */
   instructions: Record<SceneMode, string>;
+  /** Signed in with the guest password: `guestDevSettings` apply. */
+  viewOnly?: boolean;
 }

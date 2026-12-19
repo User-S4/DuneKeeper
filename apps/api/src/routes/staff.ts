@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { instructionsFor } from '../verification/pipeline';
 import { LabProviders, runLab } from '../verification/lab';
 import { atomic, changes, schema } from '../db';
-import type { AppDeps, AppEnv } from '../context';
+import { isGuest, type AppDeps, type AppEnv } from '../context';
 import { listCamels } from '../regions/camels';
 import { listPois } from '../regions/pois';
 import { safeEqual } from '../secrets';
@@ -19,18 +19,24 @@ export function staffRoutes(deps: AppDeps) {
   const labProviders = new LabProviders(config, vision);
 
   const auth = createMiddleware<AppEnv>(async (c, next) => {
-    if (!config.staffToken) {
-      if (config.profile.id === 'production') return c.json({ error: 'staff_disabled' }, 503);
-      return next();
-    }
     const header = c.req.header('authorization') ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    // Here only the dashboard's own password counts, not the dev mode one the request may also carry.
+    const guest = isGuest(config, token);
+    c.set('guest', guest);
+    if (!config.staffToken) {
+      if (config.profile.id === 'production') return c.json({ error: 'staff_disabled' }, 503);
+      if (guest && c.req.method !== 'GET') return c.json({ error: 'view_only' }, 403);
+      return next();
+    }
+    // Guests may look at everything, but every change, and the photo test that costs money, is refused here.
+    if (guest) return c.req.method === 'GET' ? next() : c.json({ error: 'view_only' }, 403);
     if (!token || !safeEqual(token, config.staffToken)) return c.json({ error: 'unauthorized' }, 401);
     return next();
   });
   app.use('*', auth);
 
-  app.get('/auth-check', (c) => c.json({ ok: true, open: !config.staffToken }));
+  app.get('/auth-check', (c) => c.json({ ok: true, open: !config.staffToken, viewOnly: c.get('guest') }));
 
   /* --------------------------- photo test --------------------------- */
   // Staff-only because every call spends real vision-API credit.

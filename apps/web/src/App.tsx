@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { BRAND } from '@app/shared';
@@ -6,7 +6,7 @@ import { useActivity } from './activity/ActivityContext';
 import { LANGUAGES, localized } from './i18n';
 import { useDevSettings } from './dev/settings';
 import { useRuntime } from './profile/RuntimeContext';
-import { outbox } from './sync/outbox';
+import { SyncPanel } from './components/SyncPanel';
 import { toggleTheme, useTheme } from './lib/theme';
 
 /** Tab bar icons, drawn as 24 px line icons in the style of SF Symbols. */
@@ -57,6 +57,13 @@ export function AppLayout() {
   const { config, configError } = useRuntime();
   const { pendingCount, failedCount, notices, dismiss } = useActivity();
   const online = useOnline();
+  const [showQueue, setShowQueue] = useState(false);
+  const closeQueue = useCallback(() => setShowQueue(false), []);
+  const queued = pendingCount + failedCount;
+  // Emptied while open: the next thing to wait shouldn't pop it open again.
+  useEffect(() => {
+    if (!queued) setShowQueue(false);
+  }, [queued]);
   const theme = useTheme();
   const nextLang = LANGUAGES.find((l) => l.code !== i18n.language) ?? LANGUAGES[0];
   // The staff dashboard uses the full screen; the visitor app sits in a phone frame on large screens.
@@ -86,8 +93,8 @@ export function AppLayout() {
         )}
         {config && !config.devAllowed && wide && <span className="badge badge-staff">{t('dev.badge.staff')}</span>}
         {!online && <span className="badge badge-offline">{t('status.offline')}</span>}
-        {(pendingCount > 0 || failedCount > 0) && (
-          <button className={`badge badge-sync ${failedCount ? 'badge-failed' : ''}`} onClick={() => void outbox.sync()} title={t('sync.tapToRetry')} aria-label={failedCount ? t('sync.failed', { count: failedCount }) : t('sync.pending', { count: pendingCount })}>
+        {queued > 0 && (
+          <button className={`badge badge-sync ${failedCount ? 'badge-failed' : ''}`} onClick={() => setShowQueue((v) => !v)} aria-expanded={showQueue} title={t('sync.title')} aria-label={failedCount ? t('sync.failed', { count: failedCount }) : t('sync.pending', { count: pendingCount })}>
             {failedCount ? `! ${failedCount}` : `↑ ${pendingCount}`}
           </button>
         )}
@@ -113,6 +120,8 @@ export function AppLayout() {
           </svg>
         </button>
       </header>
+
+      {showQueue && queued > 0 && <SyncPanel online={online} onClose={closeQueue} />}
 
       {configError && !config && (
         <div className="banner banner-error" role="alert">

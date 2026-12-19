@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { pointInArea, type AdminArea, type AdminState, type LngLat } from '@app/shared';
 import { ApiError, STAFF_TOKEN_KEY, adminApi, staffApi, type ReviewItem, type StaffStats } from '../api/client';
+import { PasswordField } from '../components/PasswordField';
 import { localized } from '../i18n';
 import { forgetPassword, passwordExpired, savePassword } from '../lib/passwords';
 import { readLocal, writeLocal } from '../lib/storage';
@@ -139,7 +140,7 @@ export function StaffPage() {
         >
           <label className="field grow">
             <span>{t('staff.token')}</span>
-            <input type="password" autoComplete="off" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} />
+            <PasswordField value={tokenInput} onChange={setTokenInput} />
           </label>
           <button className="btn primary" type="submit" disabled={tokenInput.trim().length < 12}>
             {t('staff.signIn')}
@@ -174,7 +175,7 @@ export function StaffPage() {
       </nav>
       <div className="page staff-main">
         <h1 className="visually-hidden">{t('staff.title')}</h1>
-        {state && !state.canEdit && <p className="banner">{t('admin.error.admin_needs_token')}</p>}
+        {state && !state.canEdit && <p className="banner">{t(state.viewOnly ? 'admin.error.view_only' : 'admin.error.admin_needs_token')}</p>}
         {error && <p className="banner banner-error rounded">{t('staff.loadError', { error })}</p>}
         {state && PER_AREA.has(tab) && state.areas.length > 0 && (
           <label className="field inline area-pick no-print">
@@ -228,6 +229,7 @@ export function StaffPage() {
         {tab === 'review' && review && (
           <ReviewQueue
             items={review}
+            viewOnly={!!state?.viewOnly}
             onDecided={() => {
               load();
               reload().catch(fail);

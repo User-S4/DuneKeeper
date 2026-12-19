@@ -146,14 +146,25 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }, POSITION_WAIT_MS);
 
     if (source instanceof SimulatedLocationSource) {
-      // Sim: the server always falls back to the demo region; drop the device at its centre.
+      // The sim server always falls back to the demo region; drop the device at its centre.
       api
         .resolveRegion(null)
         .catch(() => saved.last())
         .then((r) => {
-          if (!r?.region) return;
-          show(r);
-          source.moveTo(r.region.center);
+          if (r?.region) {
+            show(r);
+            return source.moveTo(r.region.center);
+          }
+          // Other servers have no area without a position: start in the demo area, like the sim.
+          const known = saved.areas().find((a) => a.kind === 'demo')?.center;
+          if (known) return source.moveTo(known);
+          return api.offlineAreas().then(
+            (o) => {
+              const at = o.areas.find((a) => a.region.kind === 'demo')?.region.center;
+              if (at && sourceRef.current === source) source.moveTo(at);
+            },
+            () => {},
+          );
         });
     }
     return () => {

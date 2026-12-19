@@ -14,6 +14,9 @@ import { readLocal, readSession, writeLocal, writeSession } from '../lib/storage
 const KEY = 'dev-settings';
 const MODE_KEY = 'app-mode';
 const TOKEN_KEY = 'dev-token';
+const GUEST_KEY = 'dev-guest';
+/** A guest starts with everything simulated and no wait, so a refill and a scan can be tried from a desk. */
+const GUEST_START: Omit<DevSettings, 'mode'> = { location: 'simulated', camera: 'simulated', verification: { minCheckinAgeMinutes: 0 } };
 
 let current: DevSettings = load();
 const listeners = new Set<() => void>();
@@ -52,13 +55,19 @@ export const devSettings = {
   },
   /** Back to the server's defaults, staying in dev mode. */
   reset() {
-    save({ mode: 'dev' });
+    save({ ...(devSettings.viewOnly() ? GUEST_START : {}), mode: 'dev' });
   },
   /** The dev mode password, once the server has accepted it, and for 6 hours after. */
   token: (): string => readPassword(TOKEN_KEY),
-  unlock(token: string) {
+  /** `guest`: it was the view-only password. */
+  unlock(token: string, guest = false) {
     savePassword(TOKEN_KEY, token);
+    if (guest === devSettings.viewOnly()) return;
+    writeLocal(GUEST_KEY, guest ? '1' : '');
+    save({ ...(guest ? GUEST_START : {}), mode: current.mode });
   },
+  /** Signed in with the guest password: the server ignores AI, scan and limit settings, so they are locked here too. */
+  viewOnly: (): boolean => readLocal(GUEST_KEY) === '1',
   /** The password ran out or stopped working, so what was recorded in dev mode can't be sent until it is entered again. */
   needsPassword: (): boolean => passwordExpired(TOKEN_KEY),
   /** The password no longer works, or has run out: drop it and go back to preview. */

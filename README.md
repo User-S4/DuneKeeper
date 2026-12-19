@@ -2,11 +2,13 @@
 
 **Refill, leave it clean, keep the camels safe.**
 
+**[Open the live app](https://dunekeeper.arunsethu.com)** · guest password: `dunekeeperguestsaccess`
+
 **[Watch the demo video](https://drive.google.com/drive/folders/1yCIv5xWeLLTN3OZtDA4UMAH3Dv1OnK_F?usp=sharing)**
 
 DuneKeeper is a mobile web app for people camping in the desert. It helps campers avoid single-use plastic, prove that their campsite is clean before they leave, and earn rewards for doing it.
 
-For setup, architecture and everything else technical, see [README_technical.md](README_technical.md).
+For proof of the working MVP (diagrams, what is new and what is real), see [JUDGES.md](JUDGES.md). For setup, architecture and everything else technical, see [README_technical.md](README_technical.md).
 
 ## The problem
 
@@ -101,6 +103,7 @@ Everything is run from a staff dashboard in the browser, and changes reach every
 **Without signal**
 - Refills, status reports, camel sightings, added points and scans are all saved on the phone and sent when signal returns.
 - Stations, bins and camels show on the map straight away, even when a weak signal holds back the rest of the map.
+- Tapping the badge in the top bar lists what is waiting to be sent and what was not accepted, with the reason.
 - The app says honestly that something is waiting, for example "Saved. It will be sent when you have signal.", instead of saying it was sent.
 
 **Look and feel**
@@ -110,11 +113,13 @@ Everything is run from a staff dashboard in the browser, and changes reach every
 - Map layers are round icon buttons (water, bin, recycling, drop-off, camels), and the map markers use the same icons.
 - Camel reports use a round button with a camel inside an eye.
 - Every station and bin has a **Directions** button.
+- A status report needs the camper to be within 1 km of the station or bin, and the app now says so before they fill it in.
 - Arrows and the back button point the right way in Arabic.
 
 **Modes and passwords (test servers only)**
 - The modes are now **Production - User**, **Production - Admin/Staff** and **Developer**, chosen on one screen from the badge next to the logo.
 - Both passwords are asked under their own choice on that screen, and are kept on the phone for 6 hours, then asked again.
+- An optional guest password opens the staff dashboard as view only, and Developer mode with the free AI models only.
 - In Developer mode, the round **+** button adds a point or a camel sighting anywhere on the map, and Developer settings show what the app knows about the phone (position, area, offline readiness, AI model).
 
 **Staff dashboard**
@@ -160,4 +165,12 @@ Then open http://localhost:5173. The badge next to the logo shows the current mo
 | **Production - Admin/Staff** | The staff dashboard. Decide the "Hazy / unclear" scan in **Reviews**, add a station or a camel sighting, or draw an area on the map and set its rewards. |
 | **Developer** | Under **Refill**, simulate scanning a station's code. Under **Leave clean**, check in, choose a scene such as "A little litter" or "Hazy / unclear", and start a simulated scan to see its result. With **+** on the map, add a point or a camel sighting anywhere. |
 
-The online version's Developer mode and staff dashboard are protected by passwords. For access, contact the DuneKeeper team.
+### On the live app
+
+Open **[dunekeeper.arunsethu.com](https://dunekeeper.arunsethu.com)**. Its Developer mode and staff dashboard are protected by passwords. This guest password opens both:
+
+```text
+dunekeeperguestsaccess
+```
+
+On the mode screen, choose **Production - Admin/Staff** or **Developer** and enter it once. You can look at every dashboard screen without changing anything, and use Developer mode to try refills and simulated scans from anywhere. Guest scans use Gemini's free plan, so photos are sent one every few seconds and a result takes about 1 to 2 minutes. If another guest is scanning, yours waits and is sent by itself. For full access, contact the DuneKeeper team.

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, like, notLike, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
   CampsiteSubmissionInputSchema,
   CampsiteSubmissionStartSchema,
+  GUEST_SCANS_PER_DAY,
+  GUEST_SCAN_MAX_MS,
   SubmissionFrameSchema,
   type CampsiteSubmissionStart,
   type SubmissionStartResponse,
@@ -18,6 +20,9 @@ import { analyzeStoredFrame, finalizeSubmission, precheckSubmission, storeFrame 
 const MAX_BODY_BYTES = 22 * 1024 * 1024;
 /** One photo per request: a ~1.6 MB base64 worst case plus its metadata. */
 const MAX_FRAME_BODY_BYTES = 2 * 1024 * 1024;
+
+/** How a guest's scan is told apart in its stored settings (ignored when those are read back). */
+const GUEST_MARK = '"guest":true';
 
 const tooLarge = (c: Context) => c.json({ error: 'payload_too_large' }, 413);
 
@@ -63,7 +68,23 @@ export function submissionRoutes(deps: AppDeps) {
 
     const id = randomUUID();
     // A scan keeps the dev settings it was taken with (sent with it, else the request's).
-    const dev = allowedDev(deps.config, c.get('devUnlocked'), s.dev ?? c.get('dev'));
+    const guest = c.get('guest');
+    const dev = allowedDev(deps.config, { unlocked: c.get('devUnlocked'), guest }, s.dev ?? c.get('dev'));
+    // The mock model is free and unlimited; the real one is a free plan that all guests share.
+    if (guest && dev?.primary?.provider !== 'mock') {
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+      const aiScans = and(like(schema.submissions.devSettings, `%${GUEST_MARK}%`), notLike(schema.submissions.devSettings, '%"provider":"mock"%'));
+      const n = sql<number>`count(*)`;
+      const today = await db.select({ n }).from(schema.submissions).where(and(aiScans, gte(schema.submissions.receivedAt, ago(86_400_000)))).get();
+      if ((today?.n ?? 0) >= GUEST_SCANS_PER_DAY) return c.json({ error: 'guest_limit' }, 403);
+      const running = await db
+        .select({ n })
+        .from(schema.submissions)
+        .where(and(aiScans, inArray(schema.submissions.status, ['queued', 'processing']), gte(schema.submissions.receivedAt, ago(GUEST_SCAN_MAX_MS))))
+        .get();
+      // The phone keeps the scan and tries again by itself.
+      if (running?.n) return c.json({ error: 'guest_busy' }, 429);
+    }
     const checkin = await db.select().from(schema.checkins).where(eq(schema.checkins.clientId, s.checkinClientId)).get();
     const firstFix = s.frames.find((f) => f.location)?.location ?? null;
     const anchor = checkin ? [checkin.lng, checkin.lat] : firstFix;
@@ -86,7 +107,7 @@ export function submissionRoutes(deps: AppDeps) {
         captureMode: s.scan?.mode ?? null,
         scan: s.scan ? JSON.stringify(s.scan) : null,
         frameCount: s.frames.length,
-        devSettings: dev ? JSON.stringify(dev) : null,
+        devSettings: dev ? JSON.stringify(guest ? { ...dev, guest: true } : dev) : null,
       })
       .run();
 

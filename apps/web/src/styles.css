@@ -636,6 +636,11 @@ button {
   min-width: 0;
 }
 
+.report-blocked {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
 .status-row {
   display: flex;
   flex-wrap: wrap;
@@ -2812,11 +2817,149 @@ button.row-button:disabled {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: 100%;
-  margin-block: 4px 10px;
   text-decoration: none;
 }
 
 [dir='rtl'] .directions-btn svg {
   transform: scaleX(-1);
+}
+
+/* A group of controls that can be locked together (view-only access). No look of its own. */
+:where(fieldset.plain) {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.plain:disabled :is(input, select, textarea, button) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Offline with something waiting, the bar is full on a phone: the logo stands for the name then. */
+.app:not(.app-wide) .topbar:has(.badge-offline):has(.badge-sync) .brand {
+  display: none;
+}
+
+/* What is waiting on the phone or was refused: opens under the badge in the top bar. */
+.sync-panel {
+  position: fixed;
+  inset-inline: 12px;
+  inset-block-start: calc(var(--topbar-h) + var(--safe-top) + 8px);
+  z-index: 21;
+  max-width: 406px;
+  max-height: min(60dvh, 480px);
+  margin-inline: auto;
+  overflow-y: auto;
+  padding: 16px 16px 14px;
+  background: var(--surface);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  animation: toast-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+.sync-panel:focus {
+  outline: none;
+}
+
+.sync-panel h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.sync-panel .icon-btn {
+  width: 32px;
+  height: 32px;
+  font-size: 1.15rem;
+  color: var(--muted);
+}
+
+.sync-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.sync-list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  padding-block: 11px;
+  border-block-start: 0.5px solid var(--separator);
+}
+
+.sync-dot {
+  width: 9px;
+  height: 9px;
+  margin-block-start: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.sync-dot-failed {
+  background: var(--error-text);
+}
+
+.sync-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sync-text .muted {
+  font-weight: 400;
+}
+
+.sync-refused {
+  color: var(--error-text);
+}
+
+.sync-actions {
+  grid-column: 2;
+  display: flex;
+  gap: 8px;
+  margin-block-start: 5px;
+}
+
+/* Directions and Report status: two equal buttons under the status. A drop-off has only the first. */
+.sheet-actions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
+  margin-block-start: 12px;
+}
+
+.sheet-actions .btn {
+  width: 100%;
+  margin: 0;
+}
+
+/* The notice at the top of the dashboard sits at the page's own margin, and clear of what follows. */
+.staff-main > .visually-hidden + .banner {
+  margin-block: 0 20px;
+}
+
+.staff-main > .muted + .settings-grid {
+  margin-block-start: 14px;
+}
+
+/* A setting with a hint: name and control on one line, the hint underneath across the full width. */
+.dev-row:has(> .dev-row-label > small) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+
+.dev-row:has(> .dev-row-label > small) > .dev-row-label {
+  display: contents;
+}
+
+.dev-row > .dev-row-label > small {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }

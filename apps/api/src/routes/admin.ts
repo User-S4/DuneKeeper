@@ -125,7 +125,8 @@ export function adminRoutes({ config, db, regions, admin, pool }: AppDeps) {
       models: (pool?.options() ?? []).map((o) => ({ provider: o.id, models: o.models })),
       testAreasAvailable: admin.base.regionFallback === 'adhoc',
       testAreasOn: regions.testAreasOn(),
-      canEdit,
+      canEdit: canEdit && !c.get('guest'),
+      ...(c.get('guest') ? { viewOnly: true } : {}),
     };
     return c.json(state);
   });

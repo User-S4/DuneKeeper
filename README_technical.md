@@ -52,6 +52,8 @@ To try it on a phone, set `APP_PROFILE=field`, an AI provider with its key, `STA
 
 On `sim` and `field`, the app opens in **Production - User** (production preview), which follows the same rules campers get (on `sim`, the location stays simulated). **Developer** (dev mode) adds adjustable settings and test tools. **Production - Admin/Staff** opens the staff dashboard. On `field` it needs the `DEV_TOKEN` password, which the server checks on every request. The app asks for it again after 6 hours, and the same goes for the staff password (`STAFF_TOKEN`). A `production` server has neither.
 
+A third, optional password (`GUEST_TOKEN`) lets guests look around a test server without changing it. It opens both the dashboard and dev mode. In the dashboard everything is view only, and the photo test is hidden. Dev mode affects only their own phone and starts with everything simulated. There, guests can change everything except what could cost money or go over Gemini's free plan: the main model is Gemini (the mock model can be picked, Claude can't), there is no backup model, and photos per scan and scans per day are locked. The app sends a guest's photos 7 seconds apart (at most 9 a minute, for a free plan of 10 to 15). The server takes one guest scan at a time (a second one waits on the phone and is sent by itself) and 40 in 24 hours for all guests together; scans with the mock model don't count. The free plan's exact limits are shown in Google AI Studio; change these numbers in `packages/shared/src/dev.ts` if yours differ.
+
 Points added and status reports sent in dev mode are shown only to testers and staff. Rewards earned in dev mode are always tests.
 
 ## Configuration
@@ -69,6 +71,7 @@ Settings come from `.env` locally. On Cloudflare, they come from `wrangler.jsonc
 | `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Keys for the providers in use |
 | `STAFF_TOKEN` | Staff dashboard password, 12 or more characters |
 | `DEV_TOKEN` | Dev mode password, 12 or more characters |
+| `GUEST_TOKEN` | Optional guest password for a test server, 12 or more characters, different from the other two |
 | `CORS_ORIGINS` | Optional: other sites allowed to call the API |
 | `PORT`, `DB_PATH`, `REGION_DIRS`, `PUBLIC_HOSTS` | Local runs only |
 
@@ -124,7 +127,7 @@ The code is in `apps/api/src/verification/`.
 
 With signal, the phone saves the app, every service area with its stations and camel sightings, the map nearby and around the three nearest areas, and the files for blurring people. The app then says it is ready to work without signal.
 
-Offline, it works out its area by itself. Check-ins, refills, scans, status reports, camel sightings and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Anything recorded in dev mode waits if the password has run out, and is sent once it is entered again. Claiming a reward needs signal.
+Offline, it works out its area by itself. Check-ins, refills, scans, status reports, camel sightings and added points wait in a queue on the phone (IndexedDB) and are sent in order when signal returns. Each has a fixed ID, so sending it twice stores it once. Anything recorded in dev mode waits if the password has run out, and is sent once it is entered again. The badge in the top bar opens a list of what is waiting and what the server refused, with the reason; refused items can be retried or removed. Claiming a reward needs signal.
 
 The code is in `apps/web/src/lib/offline.ts`, `map/offlineMap.ts` and `sync/outbox.ts`.
 

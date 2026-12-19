@@ -29,7 +29,7 @@ export function RewardsTab({ state, area, reload }: SectionProps) {
 
   return (
     <>
-      <RedeemForm regionId={area.id} />
+      <RedeemForm regionId={area.id} viewOnly={!!state.viewOnly} />
       <div className="section-head">
         <h2>{t('admin.rewards.title')}</h2>
         <button className="btn small primary" disabled={!editable || !!editing} onClick={() => setEditing('new')}>
@@ -161,7 +161,7 @@ function RewardEditor({ reward, busy, error, onSave, onCancel, onDelete }: { rew
   );
 }
 
-function RedeemForm({ regionId }: { regionId: string }) {
+function RedeemForm({ regionId, viewOnly }: { regionId: string; viewOnly: boolean }) {
   const { t, i18n } = useTranslation();
   const [code, setCode] = useState('');
   const [result, setResult] = useState<{ ok: boolean; message: string; detail?: RedeemResult } | null>(null);
@@ -189,9 +189,9 @@ function RedeemForm({ regionId }: { regionId: string }) {
       >
         <label className="field grow">
           <span>{t('staff.code')}</span>
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" dir="ltr" />
+          <input value={code} disabled={viewOnly} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" dir="ltr" />
         </label>
-        <button className="btn primary" type="submit" disabled={code.replace(/\s+/g, '').length < 4}>
+        <button className="btn primary" type="submit" disabled={viewOnly || code.replace(/\s+/g, '').length < 4}>
           {t('staff.redeem')}
         </button>
       </form>

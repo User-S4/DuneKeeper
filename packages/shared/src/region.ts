@@ -129,6 +129,9 @@ export const WATER_TEMPS = ['cold', 'warm'] as const;
 export const QUEUE_LENGTHS = ['none', 'short', 'long'] as const;
 export const BIN_FILL = ['ok', 'full', 'overflowing'] as const;
 
+/** With a real location (and location checks on), a status report must come from near the point it describes. */
+export const REPORT_MAX_DISTANCE_M = 1_000;
+
 /** Crowdsourced status report for a point. Fields apply by type (water for refills, fill for bins). */
 export const PoiStatusReportSchema = z.object({
   clientId: z.string().uuid(),

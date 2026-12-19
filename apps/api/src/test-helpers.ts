@@ -46,7 +46,7 @@ export function makePrivatePackDir(): string {
 
 export function makeTestApp(
   profileId: ProfileId,
-  opts: { privDir?: string; vision?: VisionProvider; staffToken?: string; devToken?: string; profileOverride?: Partial<ProfileSettings>; db?: Db } = {},
+  opts: { privDir?: string; vision?: VisionProvider; staffToken?: string; devToken?: string; guestToken?: string; geminiKey?: string; profileOverride?: Partial<ProfileSettings>; db?: Db } = {},
 ) {
   const profile = { ...PROFILES[profileId], ...opts.profileOverride };
   const config: AppConfig = {
@@ -54,10 +54,11 @@ export function makeTestApp(
     port: 0,
     dbPath: ':memory:',
     regionDirs: [join(REPO_ROOT, 'regions'), ...(opts.privDir ? [opts.privDir] : [])],
-    vision: { provider: 'mock', apiKeys: {}, models: {} },
+    vision: { provider: 'mock', apiKeys: opts.geminiKey ? { gemini: opts.geminiKey } : {}, models: {} },
     corsOrigins: '*',
     staffToken: opts.staffToken,
     devToken: 'devToken' in opts ? opts.devToken : DEV_TOKEN,
+    guestToken: opts.guestToken,
   };
   const regions = new RegionRegistry(profile, () => {});
   loadRegionDirs(regions, config.regionDirs, REPO_ROOT);

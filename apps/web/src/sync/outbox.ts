@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { CampsiteSubmissionInput, DevSettings, SubmissionStartResponse } from '@app/shared';
+import { GUEST_PHOTO_GAP_MS, type CampsiteSubmissionInput, type DevSettings, type SubmissionStartResponse } from '@app/shared';
 import { ApiError, NetworkError, apiPost } from '../api/client';
 import { devSettings } from '../dev/settings';
 import { BlurUnavailableError, blurPeople, needsBlurBeforeUpload } from '../privacy/blur';
@@ -37,6 +37,9 @@ const STORE = 'items';
 const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422]);
 /** Recorded in dev mode, whose password has run out since: waits until it is entered again. */
 const NEEDS_PASSWORD = 'dev_password';
+/** Another guest's scan is being checked: the free AI plan takes one at a time. */
+const BUSY = 'guest_busy';
+const BUSY_RETRY_MS = 15_000;
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const PERIODIC_MS = 30_000;
@@ -87,7 +90,7 @@ const OPEN = new Set(['queued', 'processing']);
  * photo in its own request. Small requests survive a weak signal, and the server checks each photo
  * as it arrives. Safe to repeat after an interruption: the server says which photos it already has.
  */
-async function uploadScan(item: OutboxItem, onProgress: (done: number, total: number) => void): Promise<SubmissionStartResponse> {
+async function uploadScan(item: OutboxItem, onProgress: (done: number, total: number) => void, pause: (() => Promise<void>) | null): Promise<SubmissionStartResponse> {
   const { frames, ...rest } = item.body as CampsiteSubmissionInput;
   // Dev mode can switch the blur off (e.g. to check what the AI sees); it is on otherwise.
   const blur = rest.dev?.mode !== 'dev' || rest.dev.blurPeople !== false;
@@ -110,6 +113,7 @@ async function uploadScan(item: OutboxItem, onProgress: (done: number, total: nu
     have.add(i);
     onProgress(have.size, frames.length);
     if (!OPEN.has(r.status)) break;
+    if (pause && have.size < frames.length) await pause();
   }
   return start;
 }
@@ -264,7 +268,7 @@ class Outbox {
             ? await uploadScan(item, (done, total) => {
                 this.uploadProgress.set(item.id, { done, total });
                 this.emit();
-              })
+              }, this.isSlow(item) ? () => this.pauseForFreePlan() : null)
             : await apiPost(item.path, item.body, item.dev);
         this.uploadProgress.delete(item.id);
         await remove(item.id);
@@ -278,10 +282,10 @@ class Outbox {
         }
         // Network or server trouble: keep the order, stop here and retry later.
         const code =
-          err instanceof NetworkError || err instanceof BlurUnavailableError ? err.code : err instanceof ApiError ? `server_${err.status}` : 'unreachable';
+          err instanceof NetworkError || err instanceof BlurUnavailableError || (err instanceof ApiError && err.code === BUSY) ? err.code : err instanceof ApiError ? `server_${err.status}` : 'unreachable';
         await put({ ...item, attempts: item.attempts + 1, lastError: code });
         this.failures++;
-        const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));
+        const delay = code === BUSY ? BUSY_RETRY_MS : Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failures - 1));
         this.retryTimer = window.setTimeout(() => void this.sync(), delay);
         await this.reload();
         return true;
@@ -289,6 +293,28 @@ class Outbox {
       await this.reload();
     }
     return false;
+  }
+
+  /** A guest's scan with the real AI is sent slowly, to stay within the free plan. */
+  isSlow(item: OutboxItem): boolean {
+    return item.kind === 'submission' && item.dev?.mode === 'dev' && devSettings.viewOnly() && item.dev.primary?.provider !== 'mock';
+  }
+
+  /** Waits between two photos of such a scan, and lets a refill or report made meanwhile go first. */
+  private async pauseForFreePlan(): Promise<void> {
+    await new Promise((r) => window.setTimeout(r, GUEST_PHOTO_GAP_MS));
+    for (const item of await all()) {
+      if (item.kind === 'submission' || item.state !== 'pending' || item.attempts > 0) continue;
+      try {
+        const response = await apiPost(item.path, item.body, item.dev);
+        await remove(item.id);
+        this.notifyResult({ item, ok: true, response });
+        await this.reload();
+      } catch {
+        // Left for the normal run, which knows what to do with each kind of failure.
+        return;
+      }
+    }
   }
 
   private notifyResult(r: SyncResult) {
