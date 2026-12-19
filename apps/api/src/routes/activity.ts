@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
+  CHECKIN_VALID_HOURS,
   CheckinInputSchema,
   ClaimInputSchema,
   RefillInputSchema,
@@ -20,7 +21,6 @@ import { requireDevice, type AppDeps, type AppEnv } from '../context';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 /** Location accuracy is credited up to this many metres when checking a geofence. */
 const MAX_ACCURACY_CREDIT_M = 50;
-const CHECKIN_VALID_DAYS = 7;
 
 export function claimCode(): string {
   let out = '';
@@ -58,7 +58,7 @@ export async function ledger(db: Db, regionId: string, deviceId: string) {
 }
 
 export async function latestCheckin(db: Db, regionId: string, deviceId: string) {
-  const since = new Date(Date.now() - CHECKIN_VALID_DAYS * 86_400_000).toISOString();
+  const since = new Date(Date.now() - CHECKIN_VALID_HOURS * 3_600_000).toISOString();
   return await db
     .select()
     .from(schema.checkins)

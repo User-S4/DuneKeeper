@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AppMode, CamelSightingResponse, LngLat, MySummary } from '@app/shared';
+import { checkinExpired } from '@app/shared';
 import { api, paths } from '../api/client';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { saved } from '../lib/offline';
@@ -48,7 +49,8 @@ const READY_KEY = 'saved:ready';
 function readCheckin(mode: AppMode, regionId: string): LocalCheckin | null {
   try {
     const raw = readLocal(checkinKey(mode, regionId));
-    return raw ? (JSON.parse(raw) as LocalCheckin) : null;
+    const ci = raw ? (JSON.parse(raw) as LocalCheckin) : null;
+    return ci && !checkinExpired(ci.checkedInAt) ? ci : null;
   } catch {
     return null;
   }
@@ -93,7 +95,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 
   // Adopt the server's check-in when there is no local one (e.g. after reinstalling the PWA).
   useEffect(() => {
-    if (!regionId || checkin || !summary?.checkin) return;
+    if (!regionId || checkin || !summary?.checkin || checkinExpired(summary.checkin.checkedInAt)) return;
     const adopted: LocalCheckin = { ...summary.checkin, regionId };
     setCheckin(adopted);
     writeLocal(checkinKey(mode, regionId), JSON.stringify(adopted));

@@ -2977,10 +2977,14 @@ button.row-button:disabled {
 .topbar > a.badge {
   display: block;
   flex: 0 1 auto;
-  min-width: 4.6em;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 18px;
+}
+
+.topbar:has(.badge-sync) > a.badge {
+  min-width: 4.6em;
+  text-align: center;
 }
 
 @media (max-width: 374px) {
@@ -3109,4 +3113,16 @@ button.row-button:disabled {
 .dev-row > .dev-row-label > small {
   grid-column: 1 / -1;
   grid-row: 2;
+}
+
+.far-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.far-banner p {
+  margin: 0;
 }

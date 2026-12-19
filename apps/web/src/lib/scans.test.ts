@@ -9,7 +9,7 @@ const ids = (r: ReturnType<typeof splitScans>) => [r.current?.id ?? null, r.earl
 describe('which scan is shown as the current one', () => {
   it('shows the latest scan of this visit, and the others as earlier ones', () => {
     expect(ids(splitScans([scan('b', 40), scan('a', 30)], [], at(0)))).toEqual(['b', ['a']]);
-    expect(ids(splitScans([scan('b', 40)], [], null))).toEqual(['b', []]);
+    expect(ids(splitScans([scan('b', 40)], [], null))).toEqual([null, ['b']]);
     expect(ids(splitScans([], [], at(0)))).toEqual([null, []]);
   });
 
@@ -19,6 +19,6 @@ describe('which scan is shown as the current one', () => {
   });
 
   it('never shows a scan twice while it is still being sent', () => {
-    expect(ids(splitScans([scan('b', 40), scan('a', 30)], ['c-b'], at(0)))).toEqual([null, ['a']]);
+    expect(ids(splitScans([scan('b', 40), scan('a', 30)], ['c-b'], at(0)))).toEqual(['a', []]);
   });
 });

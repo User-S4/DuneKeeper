@@ -70,7 +70,7 @@ export function ScanStatus({ pending, current, online, onScanAgain }: { pending:
         {current.status !== 'verified' && current.reasons.map((r) => <p key={r}>{reasonText(t, r)}</p>)}
         {onScanAgain && TONES[current.status] !== 'busy' && (
           <div className="row start">
-            <button className={NEEDS_SCAN.has(current.status) ? 'btn primary' : 'btn small ghost'} onClick={onScanAgain}>
+            <button className={NEEDS_SCAN.has(current.status) ? 'btn small primary' : 'btn small'} onClick={onScanAgain}>
               {t('clean.scanAgain')}
             </button>
           </div>

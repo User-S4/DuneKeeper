@@ -120,6 +120,16 @@ describe('check-ins', () => {
     const me = await json(await get(t, '/api/regions/demo-dunes/me'));
     expect(me.checkin.clientId).toBe(id);
   });
+
+  it('forgets a check-in after two days, so the next trip starts fresh', async () => {
+    for (const [hours, kept] of [[47, true], [49, false]] as const) {
+      const t = makeTestApp('sim');
+      const at = new Date(Date.now() - hours * 3_600_000).toISOString();
+      const res = await post(t, '/api/regions/demo-dunes/checkins', { clientId: crypto.randomUUID(), location: [53.7, 23.47], checkedInAt: at });
+      expect(res.status).toBe(201);
+      expect(!!(await json(await get(t, '/api/regions/demo-dunes/me'))).checkin).toBe(kept);
+    }
+  });
 });
 
 describe('claims', () => {

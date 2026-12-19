@@ -189,6 +189,7 @@ export const en = {
     checkinHint: 'Check in where you set up camp. The departure scan must be done here.',
     checkinButton: 'Check in here',
     checkedIn: 'Checked in. Enjoy your stay!',
+    checkinInstead: 'Check in here instead',
     checkedInAt: 'Checked in {{time}}',
     fromCheckin: '{{distance}} from check-in',
     minStay: 'The departure scan opens in {{minutes}} min.',

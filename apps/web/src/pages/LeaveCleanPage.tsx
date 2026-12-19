@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEFAULT_GUIDED_SCAN, GOOD_FIX_ACCURACY_M, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
+import { DEFAULT_GUIDED_SCAN, checkinExpired, GOOD_FIX_ACCURACY_M, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
 import { paths } from '../api/client';
 import { useActivity } from '../activity/ActivityContext';
 import { SIM_CANVAS, SIM_SWEEPS, useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
@@ -25,7 +25,7 @@ export function LeaveCleanPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { config, fix, resolution } = useRuntime();
-  const { checkin, checkIn, summary, notify, refreshSummary } = useActivity();
+  const { checkin, checkIn, clearCheckin, summary, notify, refreshSummary } = useActivity();
   const items = useOutbox();
   const regionId = resolution?.region?.id ?? null;
   const region = resolution?.region ?? null;
@@ -62,7 +62,14 @@ export function LeaveCleanPage() {
   const reviewFrames = privacy.status === 'done' ? privacy.frames : capture.frames;
   const peopleFound = privacy.status === 'done' && privacy.peopleFrames > 0;
 
-  const pendingSubmissions = items.filter((i) => i.kind === 'submission');
+  // Scans from an earlier campsite are still sent (the badge shows them), but don't hold up this one.
+  const pendingSubmissions = items.filter((i) => i.kind === 'submission' && (!checkin || (i.body as { checkinClientId?: string }).checkinClientId === checkin.clientId));
+  const sending = items.filter((i) => i.kind === 'submission').map((i) => i.id);
+  // An old check-in ends by itself, also while the app stays open, but never in the middle of a scan.
+  const expired = !!checkin && capture.state === 'idle' && checkinExpired(checkin.checkedInAt);
+  useEffect(() => {
+    if (expired) clearCheckin();
+  }, [expired, clearCheckin]);
   const latest: SubmissionSummary | undefined = summary?.submissions[0];
   const minFrames = capture.captureMode === 'timed' || capture.captureMode === null ? (profile?.verification.minFrames ?? 4) : guided.minFrames;
   const minStay = profile?.verification.minCheckinAgeMinutes ?? 0;
@@ -86,6 +93,8 @@ export function LeaveCleanPage() {
     return () => window.clearInterval(id);
   }, [verifying, refreshSummary]);
 
+  const checkInHere = () =>
+    fix && void checkIn(fix.position, fix.old ? Math.max(fix.accuracy, OLD_FIX_ACCURACY_M) : fix.accuracy).then(() => notify({ tone: 'ok', key: 'clean.checkedIn' }));
   const [submitting, setSubmitting] = useState(false);
   const [scanAgain, setScanAgain] = useState(false);
   const [checkinAnyway, setCheckinAnyway] = useState(false);
@@ -114,7 +123,7 @@ export function LeaveCleanPage() {
   }
 
   const online = typeof navigator === 'undefined' ? true : navigator.onLine;
-  const { current, earlier } = splitScans(summary?.submissions ?? [], pendingSubmissions.map((p) => p.id), checkin?.checkedInAt ?? null);
+  const { current, earlier } = splitScans(summary?.submissions ?? [], sending, checkin?.checkedInAt ?? null);
 
   if (!regionId || !profile) {
     return (
@@ -144,7 +153,7 @@ export function LeaveCleanPage() {
           <button
             className="btn primary big"
             disabled={!fix || weakFix}
-            onClick={() => fix && void checkIn(fix.position, fix.old ? Math.max(fix.accuracy, OLD_FIX_ACCURACY_M) : fix.accuracy).then(() => notify({ tone: 'ok', key: 'clean.checkedIn' }))}
+            onClick={checkInHere}
           >
             {fix ? t('clean.checkinButton') : t('status.locating')}
           </button>
@@ -163,12 +172,21 @@ export function LeaveCleanPage() {
               {distance !== null && ` · ${t('clean.fromCheckin', { distance: formatDistance(distance, lang) })}`}
             </span>
           </p>
-          {tooFar && <p className="banner">{t('clean.tooFar')}</p>}
+          {tooFar && (
+            <div className="banner far-banner">
+              <p>{t('clean.tooFar')}</p>
+              {capture.state === 'idle' && (
+                <button className="btn small" disabled={!fix || weakFix} onClick={checkInHere}>
+                  {t('clean.checkinInstead')}
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
       {/* One card for the scan on its way or its result. Out of the way while a new scan is being taken. */}
-      {capture.state === 'idle' && <ScanStatus pending={pendingSubmissions} current={current} online={online} onScanAgain={checkin && !showScan ? () => setScanAgain(true) : undefined} />}
+      {capture.state === 'idle' && <ScanStatus pending={pendingSubmissions} current={pendingSubmissions.length ? null : current} online={online} onScanAgain={checkin && !showScan ? () => setScanAgain(true) : undefined} />}
 
       {/* Step 2: departure scan. Its status card takes its place until another scan is wanted. */}
       {checkin && showScan && (

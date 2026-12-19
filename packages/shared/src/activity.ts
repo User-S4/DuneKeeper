@@ -175,6 +175,10 @@ export interface RewardClaim {
   test: boolean;
 }
 
+/** A check-in is forgotten after this long, so the next trip starts fresh. Long enough for a two-night stay. */
+export const CHECKIN_VALID_HOURS = 48;
+export const checkinExpired = (checkedInAt: string, now = Date.now()) => now - new Date(checkedInAt).getTime() > CHECKIN_VALID_HOURS * 3_600_000;
+
 export interface SubmissionSummary {
   id: string;
   clientId: string;
