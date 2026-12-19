@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { staffApi, type ReviewItem } from '../api/client';
 import { formatRelativeTime } from '../lib/format';
-import { reasonText } from '../pages/LeaveCleanPage';
+import { reasonText } from '../components/ScanStatus';
 import { TileIcon } from './shared';
 
 export function ReviewQueue({ items, viewOnly, onDecided }: { items: ReviewItem[]; viewOnly: boolean; onDecided: () => void }) {

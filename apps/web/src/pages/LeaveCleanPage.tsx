@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TFunction } from 'i18next';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_GUIDED_SCAN, GOOD_FIX_ACCURACY_M, SIM_SCENARIOS, START_ANCHORS, haversineMeters, type SimScenario, type StartAnchor, type SubmissionSummary } from '@app/shared';
 import { paths } from '../api/client';
@@ -7,8 +6,10 @@ import { useActivity } from '../activity/ActivityContext';
 import { SIM_CANVAS, SIM_SWEEPS, useCampsiteCapture, type SimSweep } from '../capture/useCampsiteCapture';
 import { ScanGuide } from '../components/ScanGuide';
 import { ScanReadout } from '../components/ScanReadout';
+import { EarlierScans, ScanStatus } from '../components/ScanStatus';
 import { WeakGpsNotice } from '../components/WeakGpsNotice';
 import { formatDistance, formatRelativeTime } from '../lib/format';
+import { splitScans } from '../lib/scans';
 import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 import { devSettings, useDevSettings } from '../dev/settings';
 import { usePrivacyCheck } from '../privacy/usePrivacyCheck';
@@ -19,12 +20,6 @@ import type { Fix } from '../location/sources';
 
 /** Recorded for a check-in at the last known position: imprecise, so staff judge the distance rather than a rule. */
 const OLD_FIX_ACCURACY_M = 200;
-
-export function reasonText(t: TFunction, reason: string): string {
-  if (reason.startsWith('check:')) return t(`reasons.check.${reason.slice(6)}`);
-  if (reason.startsWith('staff:')) return t(`reasons.staff.${reason.slice(6)}`);
-  return t(`reasons.${reason}`);
-}
 
 export function LeaveCleanPage() {
   const { t, i18n } = useTranslation();
@@ -117,96 +112,7 @@ export function LeaveCleanPage() {
   }
 
   const online = typeof navigator === 'undefined' ? true : navigator.onLine;
-  const statusBlock = useMemo(() => {
-    let pendingCard: ReactNode = null;
-    if (pendingSubmissions.length > 0) {
-      const failed = pendingSubmissions.find((p) => p.state === 'failed');
-      const stalled = pendingSubmissions.find((p) => p.state === 'pending' && p.lastError);
-      let message: string;
-      if (failed) message = t('clean.uploadFailed', { error: failed.lastError ?? '' });
-      else if (!online) message = t('clean.waitingUpload');
-      else if (stalled) {
-        const code = stalled.lastError?.startsWith('server_') ? 'server' : (stalled.lastError ?? 'unreachable');
-        message = t('clean.retrying', { reason: t(`sync.error.${code}`, { defaultValue: t('sync.error.unreachable') }) });
-      } else {
-        const progress = outbox.progress(pendingSubmissions[0]!.id);
-        if (pendingSubmissions.length > 1) message = t('clean.uploadingMany', { count: pendingSubmissions.length });
-        else if (progress) message = t('clean.uploadingProgress', { done: progress.done, total: progress.total });
-        else message = t('clean.uploading');
-      }
-      pendingCard = (
-        <section className="card">
-          <h2>{t('clean.statusTitle')}</h2>
-          <p>{message}</p>
-          {failed ? (
-            <div className="row">
-              <button className="btn small" onClick={() => void outbox.retry(failed.id)}>
-                {t('common.retry')}
-              </button>
-              <button className="btn small ghost" onClick={() => void outbox.discard(failed.id)}>
-                {t('common.discard')}
-              </button>
-            </div>
-          ) : (
-            stalled &&
-            online && (
-              <div className="row">
-                <button className="btn small" onClick={() => void outbox.sync()}>
-                  {t('clean.tryNow')}
-                </button>
-              </div>
-            )
-          )}
-        </section>
-      );
-    }
-    const earlier = summary?.submissions.slice(1, 6) ?? [];
-    return (
-      <>
-        {pendingCard}
-        {latest && (
-          <section className={`card result result-${latest.status}`}>
-            <h2>{t(`clean.status.${latest.status}`)}</h2>
-            {latest.rating && <p className={`rating rating-${latest.rating}`}>{t(`clean.rating.${latest.rating}`)}</p>}
-            {latest.litter.length > 0 && (
-              <ul className="list">
-                {latest.litter.map((l) => (
-                  <li key={l.category}>
-                    <span>{t(`litter.${l.category}`)}</span>
-                    <strong>{l.count}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {latest.status !== 'verified' && latest.reasons.length > 0 && (
-              <ul className="reasons">
-                {latest.reasons.map((r) => (
-                  <li key={r}>{reasonText(t, r)}</li>
-                ))}
-              </ul>
-            )}
-            <p className="muted">{formatRelativeTime(latest.receivedAt, lang)}</p>
-          </section>
-        )}
-        {earlier.length > 0 && (
-          <section className="card">
-            <h2>{t('clean.history')}</h2>
-            <ul className="list history">
-              {earlier.map((s) => (
-                <li key={s.id}>
-                  <span>
-                    <span className={`dot dot-${s.status}`} aria-hidden="true" />
-                    {s.rating ? t(`clean.rating.${s.rating}`) : t(`clean.status.${s.status}`)}
-                  </span>
-                  <span className="muted">{formatRelativeTime(s.receivedAt, lang)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </>
-    );
-  }, [pendingSubmissions, latest, summary, online, t, lang]);
+  const { current, earlier } = splitScans(summary?.submissions ?? [], pendingSubmissions.map((p) => p.id), checkin?.checkedInAt ?? null);
 
   if (!regionId || !profile) {
     return (
@@ -258,7 +164,8 @@ export function LeaveCleanPage() {
         </>
       )}
 
-      {statusBlock}
+      {/* One card for the scan on its way or its result. Out of the way while a new scan is being taken. */}
+      {capture.state === 'idle' && <ScanStatus pending={pendingSubmissions} current={current} online={online} />}
 
       {/* Step 2: departure scan */}
       {checkin && (
@@ -402,6 +309,8 @@ export function LeaveCleanPage() {
           )}
         </section>
       )}
+
+      {capture.state === 'idle' && <EarlierScans scans={earlier} />}
     </div>
   );
 }

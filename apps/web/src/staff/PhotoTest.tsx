@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LAB_MAX_FRAMES, type LabProviderOption, type LabResult, type VisionProviderId } from '@app/shared';
 import { ApiError, NetworkError, staffApi } from '../api/client';
 import { frameFromImage, framesFromVideo, prepareErrorCode, type PreparedFrame } from '../capture/fromFiles';
-import { reasonText } from '../pages/LeaveCleanPage';
+import { reasonText } from '../components/ScanStatus';
 
 const VIDEO_FRAME_OPTIONS = [4, 6, 8, 12];
 

@@ -118,7 +118,7 @@ TypeScript throughout, in one repository.
 
 ### Check it
 
-211 automated tests cover the scan engine, the rule checks, the decisions, offline use, blurring, rewards, camel sightings and staff access:
+214 automated tests cover the scan engine, the rule checks, the decisions, offline use, blurring, rewards, camel sightings and staff access:
 
 ```bash
 npm test

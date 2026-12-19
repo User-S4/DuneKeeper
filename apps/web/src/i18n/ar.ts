@@ -204,7 +204,6 @@ export const ar: Messages = {
     retrying: 'توقّف الرفع مؤقتًا: {{reason}}. ستتم المحاولة مجددًا تلقائيًا.',
     tryNow: 'حاول الآن',
     history: 'عمليات مسح سابقة',
-    uploadFailed: 'فشل الرفع ({{error}}).',
     uploaded: 'تم رفع المسح. جارٍ التحقق منه…',
     queuedOffline: 'تم حفظ المسح. سيُرفع عند توفر الإشارة.',
     status: {

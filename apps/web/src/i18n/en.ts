@@ -201,7 +201,6 @@ export const en = {
     retrying: 'Upload paused: {{reason}}. It will try again automatically.',
     tryNow: 'Try now',
     history: 'Earlier scans',
-    uploadFailed: 'Upload failed ({{error}}).',
     uploaded: 'Scan uploaded. Checking it now…',
     queuedOffline: 'Scan saved. It will upload when you have signal.',
     mockVision: 'Test setup: no AI model is connected, so results do not reflect your photos. Set a real vision provider on the server.',
