@@ -4,10 +4,13 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { haversineMeters } from '@app/shared';
 import { useActivity } from '../activity/ActivityContext';
 import { useLogRefill } from '../activity/useRefill';
+import { GlyphBadge } from '../components/PoiIcon';
 import { QrScanner } from '../components/QrScanner';
 import { localized } from '../i18n';
 import { formatDistance, formatRelativeTime } from '../lib/format';
 import { parseStationToken } from '../lib/qr';
+import { POI_GLYPHS } from '../map/poiIcons';
+import { POI_COLORS } from '../map/poiStyle';
 import { areaMessage, useRuntime } from '../profile/RuntimeContext';
 import { useOutbox } from '../sync/useOutbox';
 
@@ -95,17 +98,18 @@ export function RefillPage() {
       </form>
 
       {nearest && (
-        <section className="card">
-          <h2>{t('refill.nearest')}</h2>
-          <Link className="place-link" to={`/?point=${encodeURIComponent(nearest.id)}`}>
+        <Link className="nearest-link" to={`/?point=${encodeURIComponent(nearest.id)}`}>
+          <GlyphBadge glyph={POI_GLYPHS.refill_station} color={POI_COLORS.refill_station} size={30} />
+          <span className="nearest-text">
+            <span className="muted small">{t('refill.nearest')}</span>
             <span>
               <strong>{localized(nearest.name, lang)}</strong>
               {fix && <span className="muted"> · {formatDistance(haversineMeters(fix.position, nearest.location), lang)}</span>}
               {nearest.latestReport?.water && <span className="muted"> · {t(`poi.water.${nearest.latestReport.water}`)}</span>}
             </span>
-            <span className="place-link-action">{t('refill.showOnMap')}</span>
-          </Link>
-        </section>
+          </span>
+          <span className="place-link-action">{t('refill.showOnMap')}</span>
+        </Link>
       )}
 
       {testing && stations.some((s) => s.demoQrToken || s.source === 'community') && (

@@ -191,7 +191,6 @@ export const ar: Messages = {
     checkinHint: 'سجّل وصولك حيث نصبت مخيمك. يجب إجراء مسح المغادرة هنا.',
     checkinButton: 'تسجيل الوصول هنا',
     checkedIn: 'تم تسجيل وصولك. استمتع بإقامتك!',
-    checkedInTitle: 'تم تسجيل وصولك',
     checkedInAt: 'تم التسجيل {{time}}',
     fromCheckin: 'على بُعد {{distance}} من موقع التسجيل',
     minStay: 'يُتاح مسح المغادرة بعد {{minutes}} دقيقة.',

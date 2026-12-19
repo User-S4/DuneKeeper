@@ -242,14 +242,20 @@ export function LeaveCleanPage() {
           {!fix && !navigator.onLine && <p className="muted small">{t('status.locatingOffline')}</p>}
         </section>
       ) : (
-        <section className="card">
-          <h2>{t('clean.checkedInTitle')}</h2>
-          <p className="muted">
-            {t('clean.checkedInAt', { time: formatRelativeTime(checkin.checkedInAt, lang) })}
-            {distance !== null && ` · ${t('clean.fromCheckin', { distance: formatDistance(distance, lang) })}`}
+        <>
+          {/* Stays for the whole visit, so it is a quiet status line rather than a card. */}
+          <p className="checkin-line">
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+              <circle cx="10" cy="10" r="10" fill="currentColor" />
+              <path d="m5.8 10.3 2.8 2.8 5.6-6" fill="none" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>
+              <strong>{t('clean.checkedInAt', { time: formatRelativeTime(checkin.checkedInAt, lang) })}</strong>
+              {distance !== null && ` · ${t('clean.fromCheckin', { distance: formatDistance(distance, lang) })}`}
+            </span>
           </p>
           {tooFar && <p className="banner">{t('clean.tooFar')}</p>}
-        </section>
+        </>
       )}
 
       {statusBlock}
