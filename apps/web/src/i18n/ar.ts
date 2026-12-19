@@ -265,6 +265,7 @@ export const ar: Messages = {
     frameAlt: 'الصورة {{n}}',
     tooFewFrames: 'يلزم {{n}} صور على الأقل.',
     retake: 'إعادة المسح',
+    scanAgain: 'امسح مجددًا',
     submit: 'إرسال المسح',
   },
   lab: {

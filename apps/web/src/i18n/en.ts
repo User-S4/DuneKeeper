@@ -263,6 +263,7 @@ export const en = {
     frameAlt: 'Photo {{n}}',
     tooFewFrames: 'At least {{n}} photos are needed.',
     retake: 'Retake',
+    scanAgain: 'Scan again',
     submit: 'Send scan',
   },
   lab: {

@@ -138,8 +138,6 @@ Each point can be seen in the app and in the code.
 | **The whole visit works without signal,** including the map, check-in, refill and scan. | Turn on flight mode after opening the app once | [offlineMap.ts](apps/web/src/map/offlineMap.ts), [outbox.ts](apps/web/src/sync/outbox.ts) |
 | **Camels and litter on one map,** to show where clean-ups matter most. Campers see camel positions only rounded to about 250 m. | Staff → Overview | [camels.ts](packages/shared/src/camels.ts), [HotspotMap.tsx](apps/web/src/staff/HotspotMap.tsx) |
 
-We did not build the AI models, the person detector or the map tiles. Those are existing services and libraries. The scan, the checks, the decisions, the offline use, the rewards and the dashboard around them are ours.
-
 ## What is real
 
 | Part | Status |
@@ -156,6 +154,5 @@ We did not build the AI models, the person detector or the map tiles. Those are 
 **Not proven yet**
 
 - The AI has not been measured on real desert campsites. It often misses very small items, such as bottle caps and cigarette ends, from more than about 3 metres away.
-- The person detector can miss someone, so campers are asked to scan with nobody in view.
 - A web app cannot fully prove that a phone's GPS or camera is genuine.
-- Trials at real campsites, and agreements for refill stations and rewards, come next.
+- Trials at real campsites come next. Agreements for refill stations and rewards are in the works: we have contacted potential partners, but their replies were delayed, so none is part of this version.

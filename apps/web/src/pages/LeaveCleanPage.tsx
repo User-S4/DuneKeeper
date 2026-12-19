@@ -87,6 +87,7 @@ export function LeaveCleanPage() {
   }, [verifying, refreshSummary]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [scanAgain, setScanAgain] = useState(false);
   const [checkinAnyway, setCheckinAnyway] = useState(false);
   const weakFix = !!fix && (!!fix.old || fix.accuracy > GOOD_FIX_ACCURACY_M) && !checkinAnyway;
   async function submit() {
@@ -106,6 +107,7 @@ export function LeaveCleanPage() {
       });
       if (!navigator.onLine) notify({ tone: 'ok', key: 'clean.queuedOffline' });
       capture.reset();
+      setScanAgain(false);
     } finally {
       setSubmitting(false);
     }
@@ -123,6 +125,7 @@ export function LeaveCleanPage() {
     );
   }
 
+  const showScan = capture.state !== 'idle' || scanAgain || (pendingSubmissions.length === 0 && !current);
   const capturing = capture.state === 'starting' || capture.state === 'capturing';
 
   return (
@@ -165,10 +168,10 @@ export function LeaveCleanPage() {
       )}
 
       {/* One card for the scan on its way or its result. Out of the way while a new scan is being taken. */}
-      {capture.state === 'idle' && <ScanStatus pending={pendingSubmissions} current={current} online={online} />}
+      {capture.state === 'idle' && <ScanStatus pending={pendingSubmissions} current={current} online={online} onScanAgain={checkin && !showScan ? () => setScanAgain(true) : undefined} />}
 
-      {/* Step 2: departure scan */}
-      {checkin && (
+      {/* Step 2: departure scan. Its status card takes its place until another scan is wanted. */}
+      {checkin && showScan && (
         <section className="card">
           <h2>{t('clean.scanTitle')}</h2>
 

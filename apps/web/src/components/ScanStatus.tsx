@@ -22,6 +22,9 @@ const TONES: Record<SubmissionSummary['status'], Tone> = {
   error: 'bad',
 };
 
+/** Results the camper has to act on with another scan. */
+const NEEDS_SCAN = new Set<SubmissionSummary['status']>(['needs_cleanup', 'rejected', 'error']);
+
 const MARKS: Record<Exclude<Tone, 'busy'>, string> = {
   ok: 'm6.8 12.4 3.4 3.4 7-7.6',
   warn: 'M12 7v6M12 16.6v.1',
@@ -40,7 +43,7 @@ function StatusIcon({ tone }: { tone: Tone }) {
 }
 
 /** The scan being sent, or the latest result of this visit. One card, always in the same place and shape. */
-export function ScanStatus({ pending, current, online }: { pending: OutboxItem[]; current: SubmissionSummary | null; online: boolean }) {
+export function ScanStatus({ pending, current, online, onScanAgain }: { pending: OutboxItem[]; current: SubmissionSummary | null; online: boolean; /** Opens the scan card again; left out when it is already open. */ onScanAgain?: () => void }) {
   const { t, i18n } = useTranslation();
   const item = pending.find((p) => p.state === 'failed') ?? pending[0];
   if (item) return <Sending item={item} count={pending.length} online={online} />;
@@ -65,6 +68,13 @@ export function ScanStatus({ pending, current, online }: { pending: OutboxItem[]
           </ul>
         )}
         {current.status !== 'verified' && current.reasons.map((r) => <p key={r}>{reasonText(t, r)}</p>)}
+        {onScanAgain && TONES[current.status] !== 'busy' && (
+          <div className="row start">
+            <button className={NEEDS_SCAN.has(current.status) ? 'btn primary' : 'btn small ghost'} onClick={onScanAgain}>
+              {t('clean.scanAgain')}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

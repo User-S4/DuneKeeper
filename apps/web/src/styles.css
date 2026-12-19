@@ -2964,9 +2964,29 @@ button.row-button:disabled {
   cursor: not-allowed;
 }
 
-/* With something waiting, the bar is full on a phone: the logo stands for the name then. */
-.app:not(.app-wide) .topbar:has(.badge-sync) .brand {
+/* Offline with something waiting, the bar is full on a phone: the logo stands for the name then. */
+.app:not(.app-wide) .topbar:has(.badge-offline):has(.badge-sync) .brand {
   display: none;
+}
+
+/* When space runs out, only the mode badge gets shorter ("Dev…"); nothing is pushed off the edge. */
+.topbar > * {
+  flex: none;
+}
+
+.topbar > a.badge {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 4.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 18px;
+}
+
+@media (max-width: 374px) {
+  .app:not(.app-wide) .topbar:has(.badge-sync) .brand {
+    display: none;
+  }
 }
 
 /* What is waiting on the phone or was refused: opens under the badge in the top bar. */
